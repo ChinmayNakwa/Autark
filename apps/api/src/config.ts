@@ -55,6 +55,8 @@ export const config = {
     return env("PROXY_SECRET");
   },
   facilitatorUrl: env("FACILITATOR_URL", "https://api.testnet.blocky402.com"),
+  /** EVM chain id named in the wallet sign-in message: Hedera testnet 296, mainnet 295. */
+  signInChainId: Number(env("SIGN_IN_CHAIN_ID", env("HEDERA_NETWORK", "testnet") === "mainnet" ? "295" : "296")),
   hedera: {
     network: env("HEDERA_NETWORK", "testnet"),
     mirrorUrl: env("HEDERA_MIRROR_URL", "https://testnet.mirrornode.hedera.com/api/v1").replace(/\/$/, ""),

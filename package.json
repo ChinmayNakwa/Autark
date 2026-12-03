@@ -13,6 +13,7 @@
     "packages/*"
   ],
   "scripts": {
+    "start": "npm run start -w @autark/api",
     "dev": "concurrently -k -n api,web -c green,cyan \"npm run dev -w @autark/api\" \"npm run dev -w @autark/web --if-present\"",
     "dev:api": "npm run dev -w @autark/api",
     "dev:web": "npm run dev -w @autark/web",

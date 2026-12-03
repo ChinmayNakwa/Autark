@@ -5,19 +5,35 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "start": "tsx src/server.ts",
+    "start": "tsx scripts/start.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "serve": "tsx src/server.ts",
+    "task": "tsx scripts/run-task.ts",
+    "mcp:demo": "tsx scripts/mcp-demo.ts",
+    "dev:seller": "tsx scripts/dev/sell-test-seller.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.96",
     "@hono/node-server": "^2.1.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@x402/core": "^2.33.0",
+    "@x402/evm": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
+    "@x402/mcp": "^2.33.0",
     "ai": "^6.0.342",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "async-mutex": "^0.5.0",
     "better-sqlite3": "^13.0.3",
+    "cheerio": "^1.2.0",
     "dotenv": "^18.0.8",
     "hono": "^4.13.13",
+    "p-limit": "^7.3.3",
     "tsx": "^4.23.15",
+    "viem": "^2.58.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
