@@ -1,0 +1,32 @@
+{
+  "name": "@autark/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./money": "./src/money.ts",
+    "./budget": "./src/budget.ts",
+    "./spendCap": "./src/spendCap.ts",
+    "./schema": "./src/schema.ts",
+    "./injection": "./src/injection.ts",
+    "./endpointGuard": "./src/endpointGuard.ts",
+    "./scheduler": "./src/scheduler.ts",
+    "./rail": "./src/rail.ts",
+    "./directory": "./src/directory.ts",
+    "./ledger": "./src/ledger.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "async-mutex": "^0.5.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.5"
+  }
+}
