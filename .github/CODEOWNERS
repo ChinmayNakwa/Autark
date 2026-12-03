@@ -1,0 +1,17 @@
+# Who reviews what. Both of us review anything shared.
+*                                   @ChinmayNakwa
+
+# Manasi: Hedera payments, registry, sellers, agent accounts, her pages
+/apps/api/src/x402/                 @Manasi-Choudhari
+/apps/api/src/registry/             @Manasi-Choudhari
+/apps/api/src/sellers/              @Manasi-Choudhari
+/apps/api/src/agents/               @Manasi-Choudhari
+/apps/api/scripts/                  @Manasi-Choudhari
+
+# Chinmay: plumbing, Scout, MCP, sign-in, Sell tab, web foundation
+/apps/api/src/buyer/                @ChinmayNakwa
+/apps/api/src/mcp/                  @ChinmayNakwa
+/apps/api/src/auth/                 @ChinmayNakwa
+/apps/api/src/hosted/               @ChinmayNakwa
+/apps/api/src/mcpseller/            @ChinmayNakwa
+/apps/api/src/chains/               @ChinmayNakwa
