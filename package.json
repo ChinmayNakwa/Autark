@@ -26,5 +26,8 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "concurrently": "^10.0.6"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
   }
 }

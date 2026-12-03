@@ -1,0 +1,285 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+/* Room and permission for pinned scroll scenes (landing/x402-flow.tsx). Keep in
+   step with SCENE_QUERY there; below it, scenes fall back to stacked cards. */
+@custom-variant scene {
+  @media (min-width: 48rem) and (min-height: 37.5rem) and (prefers-reduced-motion: no-preference) {
+    @slot;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-onest);
+  --font-mono: var(--font-jetbrains);
+  --font-heading: var(--font-onest);
+  /* Nouva has no serif: headlines are Onest 400 with tight tracking. Kept as a name so older markup still works. */
+  --font-display: var(--font-onest);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1); /* same curve as lib/motion.ts ease.out */
+  --color-gold: var(--gold);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-hairline: var(--hairline);
+  --color-brand: var(--brand);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  /* Nouva shapes: 16px cards, 12px buttons, 8-10px chips and inner panels. */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --radius-4xl: 28px;
+}
+
+/* Nouva-style dark (docs/THEME.md), the only theme: navy-black surfaces, white and cool grey text, almost no colour in
+   the UI itself. Primary is white (white buttons with near-black text); the one blue (--brand) is for focus and the
+   rare highlight. Status colours stay muted and always come with a text label. */
+:root {
+  color-scheme: dark;
+  --background: #080c12;
+  --surface: #0e131d;
+  --surface-2: #121926;
+  --surface-3: #0f1520;
+  --hairline: rgb(255 255 255 / 0.05);
+  --brand: #0055ff;
+  --foreground: #fafafa;
+  --paper: #0e131d;
+  --card: #0e131d;
+  --card-foreground: #fafafa;
+  --popover: #121926;
+  --popover-foreground: #fafafa;
+  --primary: #fafafa;
+  --primary-foreground: #0d0d0d;
+  --secondary: #121926;
+  --secondary-foreground: #fafafa;
+  --muted: #121926;
+  --muted-foreground: #99a0b0;
+  --accent: #161e2c;
+  --accent-foreground: #fafafa;
+  --gold: #f5b544;
+  --destructive: #f87171;
+  --ok: #4ade80;
+  --warn: #f5b544;
+  --bad: #f87171;
+  --info: #5b8cff;
+  --border: rgb(255 255 255 / 0.07);
+  --input: rgb(255 255 255 / 0.1);
+  --ring: #3d7bff;
+  --chart-1: #5b8cff;
+  --chart-2: #99a0b0;
+  --chart-3: #4ade80;
+  --chart-4: #f5b544;
+  --chart-5: #c084fc;
+  --radius: 0.75rem;
+  --sidebar: #0e131d;
+  --sidebar-foreground: #fafafa;
+  --sidebar-primary: #fafafa;
+  --sidebar-primary-foreground: #0d0d0d;
+  --sidebar-accent: #161e2c;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: rgb(255 255 255 / 0.07);
+  --sidebar-ring: #3d7bff;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+    /* Keep anything scrolled to (focus, anchors, Lenis) clear of the sticky header. */
+    scroll-padding-top: 7rem;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  /* Nouva headings: regular weight, tight negative tracking, never bold. */
+  h1,
+  h2 {
+    @apply font-sans font-normal;
+    letter-spacing: -0.04em;
+  }
+  h3,
+  h4 {
+    @apply font-sans font-normal;
+    letter-spacing: -0.02em;
+  }
+  /* Amounts and counters line up and don't jitter as digits change. */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: var(--brand);
+    color: #fff;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 9999px;
+  }
+}
+
+/* Safety net for reduced motion: CSS animations and transitions finish instantly.
+   motion (MotionProvider) and GSAP (useGsap) handle their own animations. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Hero headline (components/landing/hero-title.tsx): each line rises out of a
+   .line-mask in plain CSS, so the headline paints with the first frame instead
+   of waiting for scripts. */
+@keyframes line-rise {
+  from {
+    transform: translateY(115%);
+  }
+}
+@utility animate-line-rise {
+  animation: line-rise 1s var(--ease-out-quint) both;
+}
+/* Pad each mask so descenders aren't cut, without changing the line spacing. */
+[data-hero-title] .line-mask {
+  padding: 0.06em 0.1em 0.18em 0;
+  margin: -0.06em -0.1em -0.18em 0;
+}
+
+/* Hero entrance (components/landing/hero.tsx). Plain CSS, not motion, so it
+   starts with the first paint instead of waiting for hydration: the hero copy
+   is the page's largest paint. Stagger with an inline animation-delay. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+@utility animate-rise-in {
+  animation: rise-in 0.55s var(--ease-out-quint) both;
+}
+@utility animate-slide-in {
+  animation: slide-in 0.35s var(--ease-out-quint) both;
+}
+
+/* A new receipt row slides in with a brief blue wash (components/run/receipt-table.tsx). */
+@keyframes receipt-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+    background-color: color-mix(in oklch, var(--brand) 22%, transparent);
+  }
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@utility animate-receipt-in {
+  animation: receipt-in 2.2s var(--ease-out-quint) both;
+}
+
+@utility grid-backdrop {
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+/* A row that just arrived gets a brief blue wash. Background only, so it
+   can sit on elements that motion is already moving. */
+@keyframes flash-in {
+  from {
+    background-color: color-mix(in oklch, var(--brand) 22%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@utility animate-flash-in {
+  animation: flash-in 2.2s var(--ease-out-quint) both;
+}
+
+/* Nouva signature: the second half of a heading in muted grey ("Agents that earn <span class=tone-muted>or go bankrupt.</span>"). */
+@utility tone-muted {
+  color: var(--muted-foreground);
+}
+
+/* Small uppercase label with a "+" marker, above section headings. */
+@utility eyebrow {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+
+/* Floating dark-glass panel (Nouva's mini dashboards): used for P&L, runway and quote widgets. */
+@utility glass-panel {
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px -18px rgb(0 0 0 / 0.7);
+}
+
+/* Dusk glow behind the hero: our own gradient, no photography. */
+@utility hero-glow {
+  background:
+    radial-gradient(60% 55% at 50% 100%, rgb(255 140 60 / 0.22), transparent 70%),
+    radial-gradient(80% 60% at 50% 20%, rgb(0 85 255 / 0.16), transparent 70%),
+    linear-gradient(to bottom, #0b1324, var(--background));
+}

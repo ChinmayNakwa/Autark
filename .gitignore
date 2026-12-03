@@ -16,3 +16,6 @@ next-env.d.ts
 coverage/
 # local share artefacts
 *.zip
+
+# local editor/agent settings
+.claude/
