@@ -11,7 +11,7 @@
   "linter": {
     "rules": {
       "preset": "recommended",
-      "suspicious": { "noExplicitAny": "off" },
+      "suspicious": { "noExplicitAny": "off", "useIterableCallbackReturn": "off" },
       "style": { "noNonNullAssertion": "off" }
     }
   }

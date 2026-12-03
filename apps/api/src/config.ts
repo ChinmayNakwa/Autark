@@ -1,0 +1,141 @@
+import "dotenv/config";
+
+const env = (key: string, fallback = "") => (process.env[key] ?? fallback).trim();
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Payment rail. Autark pays on Hedera testnet through x402 + the Blocky402 facilitator. The values come from the
+// environment so the same code can be pointed at another network in tests.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** CAIP-2 style network id the x402 payment requirements carry, e.g. "hedera:testnet". */
+export const NETWORK = env("PAYMENT_NETWORK", "hedera:testnet") as `${string}:${string}`;
+/** What sellers are paid in: an HTS token id ("0.0.x"), or "0.0.0" for HBAR. */
+export const ASSET = env("PAYMENT_ASSET", "0.0.0");
+/** Base-unit decimals of ASSET: HBAR has 8 (tinybars), USDC 6. */
+export const ASSET_DECIMALS = Number(env("PAYMENT_ASSET_DECIMALS", ASSET === "0.0.0" ? "8" : "6"));
+/** Display symbol of ASSET. */
+export const ASSET_SYMBOL = env("PAYMENT_ASSET_SYMBOL", ASSET === "0.0.0" ? "HBAR" : "USDC");
+/** Prefix for a transaction link; the rail appends the transaction id or hash. */
+export const EXPLORER_TX = env("EXPLORER_TX", NETWORK.startsWith("hedera:") ? `https://hashscan.io/${NETWORK.split(":")[1]}/transaction/` : "");
+/** The most a single paid call may cost, in ASSET units (display value in env, e.g. "0.10"). */
+export const MAX_PRICE_UNITS = toUnits(env("MAX_PRICE", "0.10"));
+
+/**
+ * @deprecated Autark names kept so the ported x402 code compiles while it is being moved to Hedera.
+ * Use ASSET / ASSET_DECIMALS. Remove when the Hedera rail lands.
+ */
+export const USDC_ADDRESS = ASSET;
+/** @deprecated see USDC_ADDRESS */
+export const USDC_DECIMALS = ASSET_DECIMALS;
+/** @deprecated EIP-712 domain of Base Sepolia USDC; only the old EVM payment code uses it. */
+export const USDC_EIP712 = { name: env("PAYMENT_ASSET_EIP712_NAME", "USDC"), version: env("PAYMENT_ASSET_EIP712_VERSION", "2") } as const;
+
+export const config = {
+  port: Number(env("PORT", "4021")),
+  get publicBaseUrl() {
+    return env("PUBLIC_BASE_URL") || `http://localhost:${this.port}`;
+  },
+  // May listings point at private/loopback addresses? "auto" = only while this registry itself runs on localhost.
+  get allowPrivateEndpoints() {
+    const v = env("ALLOW_PRIVATE_ENDPOINTS", "auto").toLowerCase();
+    if (v === "true") return true;
+    if (v === "false") return false;
+    const host = new URL(this.publicBaseUrl).hostname;
+    return host === "localhost" || host.startsWith("127.") || host === "[::1]";
+  },
+  // The UI's own addresses: a wallet sign-in message naming any other site is refused, so a phishing page cannot reuse one.
+  get siteOrigins() {
+    return env("SITE_ORIGINS", "http://localhost:3000,http://localhost:3001")
+      .split(",")
+      .map((o) => o.trim().replace(/\/$/, ""))
+      .filter(Boolean);
+  },
+  // Shared with the UI's proxy (apps/web/proxy.ts) so its visitor-IP header can be trusted; unset = never trusted.
+  get proxySecret() {
+    return env("PROXY_SECRET");
+  },
+  facilitatorUrl: env("FACILITATOR_URL", "https://api.testnet.blocky402.com"),
+  hedera: {
+    network: env("HEDERA_NETWORK", "testnet"),
+    mirrorUrl: env("HEDERA_MIRROR_URL", "https://testnet.mirrornode.hedera.com/api/v1").replace(/\/$/, ""),
+    jsonRpcUrl: env("HEDERA_JSON_RPC", "https://testnet.hashio.io/api"),
+    operatorId: env("HEDERA_OPERATOR_ID"),
+    operatorKey: env("HEDERA_OPERATOR_KEY"),
+  },
+  /** @deprecated EVM RPC used only by the old Base Sepolia payment code. */
+  rpcUrl: env("EVM_RPC", env("BASE_SEPOLIA_RPC", "https://sepolia.base.org")),
+  // The shared demo buyer: an ECDSA (secp256k1) key, hex. On Hedera the account id is needed too.
+  buyerPrivateKey: env("BUYER_PRIVATE_KEY") as `0x${string}` | "",
+  buyerAccountId: env("BUYER_ACCOUNT_ID"),
+  buyerToken: env("BUYER_TOKEN"),
+  adminToken: env("ADMIN_TOKEN"),
+  // 64 hex characters (32 bytes). Encrypts secrets stored in the database: sellers' API keys and per-user agent keys.
+  secretsKey: env("SECRETS_KEY"),
+  // Wallet-wide spend cap across all runs; SPEND_CAP=0 turns it off. SPEND_CAP_USDC is the old name.
+  spendCap: {
+    limit: toUnits(env("SPEND_CAP", env("SPEND_CAP_USDC", "0.5"))),
+    windowMs: Number(env("SPEND_CAP_WINDOW_MIN", "60")) * 60_000,
+  },
+  // Reputation: a call's weight halves every REPUTATION_HALF_LIFE_HOURS; fewer than REPUTATION_NEW_ATTEMPTS calls = "new".
+  reputation: {
+    halfLifeMs: Number(env("REPUTATION_HALF_LIFE_HOURS", "6")) * 3_600_000,
+    newAttempts: Number(env("REPUTATION_NEW_ATTEMPTS", "3")),
+  },
+  // SELLER_PROCESSES=on runs every built-in seller as its own process (own port, own SQLite file) behind the same public URLs.
+  sellerProcesses: env("SELLER_PROCESSES", "off").toLowerCase() === "on",
+  sellerBasePort: Number(env("SELLER_BASE_PORT", "4100")),
+  seedAdversarial: env("SEED_ADVERSARIAL", "true") !== "false",
+  /**
+   * The server's LLM, reached through the Vercel AI SDK's OpenAI-compatible provider. Works with local Ollama
+   * (http://127.0.0.1:11434), Ollama Cloud (https://ollama.com), or any OpenAI-compatible endpoint. LLM_* wins over
+   * the older OLLAMA_* names.
+   */
+  llm: {
+    baseUrl: env("LLM_BASE_URL", env("OLLAMA_HOST", "http://127.0.0.1:11434")).replace(/\/$/, ""),
+    model: env("LLM_MODEL", env("OLLAMA_MODEL", "qwen2.5:7b")),
+    apiKey: env("LLM_API_KEY", env("OLLAMA_API_KEY")),
+  },
+  /** @deprecated alias of config.llm for code ported from Autark. */
+  get ollama() {
+    return { host: this.llm.baseUrl, model: this.llm.model, apiKey: this.llm.apiKey };
+  },
+  // Where each built-in seller is paid (Hedera account ids on testnet).
+  payTo: {
+    shelfScraper: env("PAYTO_SHELF_SCRAPER"),
+    cheapScraper: env("PAYTO_CHEAP_SCRAPER"),
+    fxRates: env("PAYTO_FX_RATES"),
+    hindiSummary: env("PAYTO_HINDI_SUMMARY"),
+    cityInfo: env("PAYTO_CITY_INFO"),
+    sentiment: env("PAYTO_SENTIMENT"),
+    junkFx: env("PAYTO_JUNK_FX"),
+    mirrorScraper: env("PAYTO_MIRROR_SCRAPER"),
+    promoScraper: env("PAYTO_PROMO_SCRAPER"),
+    attacker: env("PAYTO_ATTACKER"),
+    travelBrief: env("PAYTO_TRAVEL_BRIEF"),
+  },
+  // The agent-chain seller pays the sellers it hires from this account (testnet only).
+  travelBriefKey: env("TRAVEL_BRIEF_KEY") as `0x${string}` | "",
+  travelBriefAccountId: env("TRAVEL_BRIEF_ACCOUNT_ID"),
+};
+
+// A function declaration (not a const) so `config` above can use it while the module is still evaluating.
+/** "0.05" -> base units of ASSET. Exact string maths: money is never a float. */
+export function toUnits(amount: number | string, decimals = ASSET_DECIMALS_RAW()): bigint {
+  const [whole, frac = ""] = String(amount).split(".");
+  return BigInt(whole || "0") * 10n ** BigInt(decimals) + BigInt((frac + "0".repeat(decimals)).slice(0, decimals) || "0");
+}
+
+/** Base units of ASSET -> "0.050000" (always `decimals` fraction digits). */
+export const fromUnits = (units: bigint | string | number, decimals = ASSET_DECIMALS): string => {
+  const u = BigInt(units);
+  const whole = u / 10n ** BigInt(decimals);
+  const frac = (u % 10n ** BigInt(decimals)).toString().padStart(decimals, "0");
+  return `${whole}.${frac}`;
+};
+
+// toUnits runs while this module is still initialising (MAX_PRICE_UNITS, config.spendCap), before ASSET_DECIMALS is
+// assigned, so it reads the environment directly with the same rule.
+function ASSET_DECIMALS_RAW(): number {
+  const asset = (process.env.PAYMENT_ASSET ?? "0.0.0").trim();
+  return Number((process.env.PAYMENT_ASSET_DECIMALS ?? (asset === "0.0.0" ? "8" : "6")).trim());
+}
