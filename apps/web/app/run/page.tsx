@@ -55,18 +55,23 @@ export default function RunPage() {
   const liveRef = useRef<HTMLDivElement>(null);
   usePaymentNotices(run);
 
+  const llmUp = info?.llm?.available === true;
+
   async function onStart() {
     setStarting(true);
     setError(null);
     // Wait a frame so the "starting" placeholder exists before scrolling to it.
     requestAnimationFrame(() => reveal(liveRef.current));
     try {
+      // Without a planner LLM (Ollama), Scout's agent mode cannot plan. Use the
+      // built-in books pipeline so example tasks on books.toscrape.com still pay on Hedera.
       const { runId: id } = await startRun({
         task: form.task,
         budget: form.budget,
         maxConcurrency: form.maxConcurrency,
         dryRun: form.dryRun,
         token: form.token,
+        mode: llmUp ? "auto" : "legacy",
       });
       setRunId(id);
     } catch (e) {
@@ -97,6 +102,14 @@ export default function RunPage() {
           <CardTitle>New run</CardTitle>
         </CardHeader>
         <CardContent>
+          {!llmUp ? (
+            <p className="mb-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
+              Planner LLM is offline (Ollama not running at {info?.llm?.host ?? "http://127.0.0.1:11434"}).
+              Runs use the built-in books pipeline — pick an example about{" "}
+              <span className="font-medium">books.toscrape.com</span> (no weather/sentiment). For free-form
+              tasks, install Ollama and pull <code className="font-mono text-xs">{info?.llm?.model ?? "qwen2.5:7b"}</code>.
+            </p>
+          ) : null}
           <TaskForm
             value={form}
             onChange={setForm}

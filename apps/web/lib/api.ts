@@ -133,6 +133,8 @@ export function startRun(body: {
   maxConcurrency: number;
   dryRun?: boolean;
   token?: string;
+  /** auto | agent | legacy — use legacy when the planner LLM (Ollama) is down. */
+  mode?: "auto" | "agent" | "legacy";
 }) {
   return get<{ runId: string }>("/buyer/run", {
     method: "POST",
@@ -145,6 +147,7 @@ export function startRun(body: {
       budget: body.budget,
       maxConcurrency: body.maxConcurrency,
       dryRun: body.dryRun === true,
+      ...(body.mode ? { mode: body.mode } : {}),
     }),
   });
 }
