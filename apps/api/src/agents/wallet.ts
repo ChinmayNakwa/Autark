@@ -50,7 +50,8 @@ export function getAgentPayer(user: string): SafePayer {
   } catch {
     throw new AgentWalletError("your agent wallet's key cannot be read (SECRETS_KEY changed?); the server operator must restore it", 503);
   }
-  const payer = new SafePayer(key as `0x${string}`, capForWallet(address));
+  // Agent wallets are EVM keys with no Hedera account yet: the payer reports address, balance and cap, and refuses to pay.
+  const payer = new SafePayer(key as `0x${string}`, capForWallet(address), null, address);
   payers.set(lower(user), payer);
   return payer;
 }

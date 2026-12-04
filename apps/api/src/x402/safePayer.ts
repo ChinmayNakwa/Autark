@@ -33,16 +33,28 @@ export function buildRequest(service: Pick<Service, "endpoint" | "method">, inpu
 
 /**
  * Autark-compatible SafePayer constructor (private key only) backed by the Hedera rail.
+ *
+ * `accountId` is the Hedera account that signs: the shared demo buyer's by default. Pass `null` for a wallet that has
+ * no Hedera account yet (a signed-in user's agent wallet): it still has an address, a balance and a spend cap, but every
+ * payment is refused before anything is signed. It must never fall back to the shared buyer's account.
  */
 export class SafePayer {
-  private inner: HederaSafePayer;
+  private inner: HederaSafePayer | null;
   readonly cap: SpendCap;
+  readonly address: string;
 
-  constructor(privateKey: `0x${string}`, cap: SpendCap = sharedCap, accountId = config.buyerAccountId) {
+  constructor(privateKey: `0x${string}`, cap: SpendCap = sharedCap, accountId: string | null = config.buyerAccountId, address?: string) {
+    this.cap = cap;
+    if (accountId === null) {
+      if (!address) throw new Error("SafePayer without a Hedera account needs the wallet address");
+      this.inner = null;
+      this.address = address;
+      return;
+    }
     if (!accountId) {
       throw new Error("Hedera account id missing; set BUYER_ACCOUNT_ID (or pass accountId) in apps/api/.env");
     }
-    this.cap = cap;
+    this.address = accountId;
     this.inner = new HederaSafePayer({
       accountId,
       privateKey,
@@ -81,10 +93,6 @@ export class SafePayer {
     });
   }
 
-  get address() {
-    return this.inner.address;
-  }
-
   async sign(_pr: PaymentRequired) {
     throw new Error("SafePayer.sign: use call() on Hedera; direct payload signing is internal to the rail");
   }
@@ -99,6 +107,23 @@ export class SafePayer {
     input: Record<string, unknown>,
     ctx: { budget: import("@autark/core").BudgetLedger; runId?: string; timeoutMs?: number; onPhase?: OnCallPhase },
   ): Promise<CallResult> {
+    if (!this.inner) {
+      const reason = "this agent wallet has no Hedera account yet, so it cannot pay; nothing was signed";
+      const saved = addLedger({
+        runId: ctx.runId ?? null,
+        buyer: this.address,
+        seller: service.payTo,
+        serviceId: service.id,
+        serviceName: service.name,
+        endpoint: service.endpoint,
+        listed: service.price,
+        paid: "0",
+        status: "refused",
+        reason,
+        latencyMs: 0,
+      });
+      return Promise.resolve({ status: "refused", ok: false, paid: 0n, reason, latencyMs: 0, ledgerId: saved.id });
+    }
     const paid: PaidService = {
       id: service.id,
       name: service.name,

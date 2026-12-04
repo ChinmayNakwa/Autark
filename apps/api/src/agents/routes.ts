@@ -5,7 +5,8 @@ import { hasActiveRun } from "../buyer/scout.js";
 import { hasActiveChain } from "../chains/chains.js";
 import { HostedError } from "../hosted/agents.js";
 import { clearPlannerLlm, plannerLlmInfo, savePlannerLlm } from "./llm.js";
-import { AgentWalletError, ensureAgentWallet, getAgentPayer, listWithdrawals, usdcBalance, withdraw } from "./wallet.js";
+import { capForWallet } from "../x402/spendCap.js";
+import { AgentWalletError, ensureAgentWallet, listWithdrawals, usdcBalance, withdraw } from "./wallet.js";
 
 /** The signed-in user's agent wallet: address, balance, spend cap, withdraw. */
 export const agent = new Hono();
@@ -30,7 +31,7 @@ agent.get("/", async (c) => {
       balance: balance?.toString() ?? null,
       balanceUsdc: balance === null ? null : fromUnits(balance),
       balanceError,
-      spendCap: getAgentPayer(me).cap.status(),
+      spendCap: capForWallet(address).status(),
       // The user's own Ollama settings for planning (never the key); null = their runs plan on the server's key.
       plannerLlm: plannerLlmInfo(me),
       explorer: `https://sepolia.basescan.org/address/${address}`,

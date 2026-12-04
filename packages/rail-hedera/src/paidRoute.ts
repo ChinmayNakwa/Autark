@@ -4,9 +4,11 @@ import {
   encodePaymentRequiredHeader,
   encodePaymentResponseHeader,
 } from "@x402/core/http";
+import type { x402ResourceServer } from "@x402/core/server";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { validate, validateInput } from "@autark/core";
 import { memoryReplayGuard, replayKey, type ReplayGuard } from "./replay.js";
+import { findSettledTransfer } from "./mirror.js";
 import { getResourceServer } from "./resourceServer.js";
 import type { OnSale } from "./types.js";
 
@@ -32,6 +34,8 @@ export interface PaidRouteOptions<I, O> {
   timeoutMs?: number;
   selfValidate?: boolean;
   replay?: ReplayGuard;
+  /** Where to get the x402 resource server (facilitator client). Defaults to the shared Blocky402 one; apps and tests inject their own. */
+  resourceServer?: (opts: { network: "hedera:testnet" | "hedera:mainnet"; asset: string }) => Promise<x402ResourceServer>;
   onSale?: OnSale;
   handler: (input: I, info: { payer?: string }) => Promise<O>;
 }
@@ -86,7 +90,7 @@ export function paidRoute<I = unknown, O = unknown>(opts: PaidRouteOptions<I, O>
     const inputCheck = validateInput(opts.inputSchema, input);
     if (!inputCheck.ok) return c.json({ error: `invalid input: ${inputCheck.error}` }, 400);
 
-    const server = await getResourceServer({ network: network as "hedera:testnet", asset });
+    const server = await (opts.resourceServer ?? getResourceServer)({ network: network as "hedera:testnet", asset });
     const requirements = await server.buildPaymentRequirements({
       scheme: "exact",
       network: network as `${string}:${string}`,
@@ -117,7 +121,7 @@ export function paidRoute<I = unknown, O = unknown>(opts: PaidRouteOptions<I, O>
     if (!matched) return challenge("payment does not match any accepted requirement");
 
     const key = replayKey(payload);
-    const payer =
+    let payer =
       (payload as { accepted?: { payTo?: string } }).accepted === undefined
         ? undefined
         : ((payload.payload as { payer?: string } | undefined)?.payer ??
@@ -145,6 +149,8 @@ export function paidRoute<I = unknown, O = unknown>(opts: PaidRouteOptions<I, O>
 
     try {
       const verified = await server.verifyPayment(payload, matched);
+      // Hedera payloads carry only the signed bytes; the facilitator says who pays. Per-payer limits depend on this.
+      if (verified.isValid && typeof verified.payer === "string" && verified.payer) payer = verified.payer;
       if (!verified.isValid) {
         replay.release(key);
         return challenge(
@@ -186,28 +192,22 @@ export function paidRoute<I = unknown, O = unknown>(opts: PaidRouteOptions<I, O>
       if (/insufficient|expired|valid_before|signature|BUSY/i.test(settleError)) break;
     }
 
-    if (!settle?.success) {
-      // Mirror fallback: if the signed tx already landed, treat as settled.
-      const lookupId = key.startsWith("tx:") ? undefined : key;
-      if (lookupId && !lookupId.startsWith("sig:")) {
-        try {
-          const mirror = (process.env.HEDERA_MIRROR_URL ?? "https://testnet.mirrornode.hedera.com/api/v1").replace(/\/$/, "");
-          const res = await fetch(`${mirror}/transactions/${encodeURIComponent(lookupId)}`);
-          if (res.ok) {
-            const body = (await res.json()) as { transactions?: { result?: string; transaction_id?: string }[] };
-            const tx = body.transactions?.[0];
-            if (tx?.result === "SUCCESS") {
-              settle = {
-                success: true,
-                transaction: tx.transaction_id ?? lookupId,
-                network,
-                payer: payer ?? "",
-              } as typeof settle;
-            }
-          }
-        } catch {
-          /* ignore */
+    if (!settle?.success && !key.startsWith("tx:") && !key.startsWith("sig:")) {
+      // Mirror fallback: the signed tx may already have landed (e.g. a retry after a lost response). Only count it if
+      // it actually paid us: the payer controls the transaction id and could land a different transaction under it.
+      try {
+        const landed = await findSettledTransfer({
+          mirrorUrl: process.env.HEDERA_MIRROR_URL ?? "https://testnet.mirrornode.hedera.com/api/v1",
+          transactionId: key,
+          payTo: matched.payTo,
+          asset: matched.asset,
+          minAmount: BigInt(matched.amount),
+        });
+        if (landed) {
+          settle = { success: true, transaction: landed.transaction, network, payer: payer ?? "" } as typeof settle;
         }
+      } catch {
+        /* mirror unreachable: fall through to settlement failed */
       }
     }
 

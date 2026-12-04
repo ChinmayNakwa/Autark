@@ -5,7 +5,7 @@ import { workerTick } from "../workers.js";
 import { listAuditable, listUnconfirmed, resolveLedger } from "../registry/store.js";
 import { chainTime, lookupAuthorization, type AuthRef } from "./chain.js";
 
-const authOf = (row: any): AuthRef => ({ from: row.auth_from, nonce: row.auth_nonce, validBefore: Number(row.valid_before), signedAt: Number(row.signed_at) });
+const authOf = (row: any): AuthRef => ({ from: row.auth_from, nonce: row.auth_nonce, validBefore: Number(row.valid_before), signedAt: Number(row.signed_at), payTo: row.seller ?? undefined });
 
 export interface ResolveSummary {
   checked: number;
@@ -37,7 +37,9 @@ export async function resolveUnconfirmed(): Promise<ResolveSummary> {
     try {
       const out = await lookupAuthorization(authOf(row), now);
       if (out.state === "used") {
-        resolveLedger(row.id, { status: "paid", paid: out.amount.toString(), txHash: out.txHash, reason: `resolved from chain: authorisation was settled (${fromUnits(out.amount)} USDC)` });
+        // The mirror record may not tell us the amount; an "exact" payment moves what was asked.
+        const amount = out.amount ?? BigInt(row.asked ?? 0);
+        resolveLedger(row.id, { status: "paid", paid: amount.toString(), txHash: out.txHash, reason: `resolved from chain: authorisation was settled (${fromUnits(amount)})` });
         summary.paid++;
       } else if (out.state === "unused" && out.expired) {
         resolveLedger(row.id, { status: "failed_not_charged", paid: "0", reason: "resolved from chain: authorisation expired unused, no USDC moved" });
@@ -53,9 +55,10 @@ export async function resolveUnconfirmed(): Promise<ResolveSummary> {
     try {
       const out = await lookupAuthorization(authOf(row), now);
       if (out.state === "used") {
+        const amount = out.amount ?? BigInt(row.asked ?? 0);
         const fixed = resolveLedger(
           row.id,
-          { status: "paid", paid: out.amount.toString(), txHash: out.txHash, reason: "seller reported failure but settled the authorisation on-chain; corrected from chain" },
+          { status: "paid", paid: amount.toString(), txHash: out.txHash, reason: "seller reported failure but settled the authorisation on-chain; corrected from chain" },
           ["failed_not_charged"],
         );
         if (fixed) summary.paid++;

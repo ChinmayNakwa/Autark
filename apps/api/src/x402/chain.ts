@@ -1,4 +1,5 @@
-import { config } from "../config.js";
+import { creditTo, mirrorTransactionId, type MirrorTransaction } from "@autark/rail-hedera";
+import { ASSET, config } from "../config.js";
 
 /** @deprecated EVM public client — not used on the Hedera rail. */
 export function chainClient(): never {
@@ -10,6 +11,8 @@ export interface AuthRef {
   nonce: string;
   validBefore: number;
   signedAt: number;
+  /** Who the payment was for; lets the lookup read the amount paid to them instead of guessing. */
+  payTo?: string;
 }
 
 export type LookupState = "used" | "unused" | "unknown";
@@ -37,25 +40,26 @@ export async function lookupAuthorization(auth: AuthRef, now = Math.floor(Date.n
     return { state: auth.validBefore <= now ? "unused" : "unknown", expired: auth.validBefore <= now };
   }
   try {
-    const res = await fetch(`${config.hedera.mirrorUrl}/transactions/${encodeURIComponent(key)}`);
+    const res = await fetch(`${config.hedera.mirrorUrl}/transactions/${encodeURIComponent(mirrorTransactionId(key))}`);
     if (res.status === 404) {
       return { state: auth.validBefore <= now ? "unused" : "unknown", expired: auth.validBefore <= now };
     }
     if (!res.ok) return { state: "unknown" };
-    const body = (await res.json()) as {
-      transactions?: { result?: string; transaction_id?: string; transfers?: { account?: string; amount?: number }[] }[];
-    };
-    const tx = body.transactions?.[0];
-    if (!tx) return { state: "unknown" };
-    if (tx.result === "SUCCESS") {
-      const credit = tx.transfers?.find((t) => (t.amount ?? 0) > 0);
+    const body = (await res.json()) as { transactions?: MirrorTransaction[] };
+    const txs = body.transactions ?? [];
+    const ok = txs.find((t) => t.result === "SUCCESS");
+    if (ok) {
+      // Only the credit to the seller is the payment; the record also lists node and network fee transfers.
+      const paid = auth.payTo ? creditTo(ok, auth.payTo, ASSET) : 0n;
       return {
         state: "used",
-        txHash: tx.transaction_id ?? key,
-        amount: credit?.amount != null ? BigInt(credit.amount) : undefined,
-        to: credit?.account,
+        txHash: ok.transaction_id ?? key,
+        amount: paid > 0n ? paid : undefined,
+        to: auth.payTo,
       };
     }
+    const tx = txs[0];
+    if (!tx) return { state: "unknown" };
     if (tx.result) return { state: "unused", expired: true, txHash: tx.transaction_id ?? key };
     return { state: "unknown" };
   } catch {

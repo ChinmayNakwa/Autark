@@ -8,14 +8,16 @@ afterEach(() => {
 describe("/api/info contributors", () => {
   it("reports the spend cap and no buyer when BUYER_PRIVATE_KEY is empty", async () => {
     const { buyerAddress, spendCapStatus } = await import("../src/info.js");
-    expect(spendCapStatus()).toMatchObject({ enabled: true, limitUsdc: "0.500000" });
+    expect(spendCapStatus()).toMatchObject({ enabled: true, limitDisplay: "0.500000" });
     expect(buyerAddress()).toBeNull();
   });
 
-  it("is null with a malformed BUYER_PRIVATE_KEY instead of throwing", async () => {
+  it("has no buyer with a malformed BUYER_PRIVATE_KEY instead of throwing; the cap does not depend on the key", async () => {
+    // On Hedera the shared cap is keyed by BUYER_ACCOUNT_ID, not by an address derived from the key.
     vi.stubEnv("BUYER_PRIVATE_KEY", "0xabc");
+    vi.stubEnv("BUYER_ACCOUNT_ID", "0.0.2001");
     const { buyerAddress, spendCapStatus } = await import("../src/info.js");
-    expect(spendCapStatus()).toBeNull();
+    expect(spendCapStatus()).toMatchObject({ enabled: true, limitDisplay: "0.500000" });
     expect(buyerAddress()).toBeNull();
   });
 

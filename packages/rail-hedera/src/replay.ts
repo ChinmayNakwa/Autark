@@ -1,13 +1,29 @@
 import { createHash } from "node:crypto";
 import type { PaymentPayload } from "@x402/core/types";
+import { inspectHederaTransaction } from "@x402/hedera";
 
 /**
- * Replay key for a Hedera x402 payload.
- * Prefer an explicit transactionId when present; otherwise hash the signed tx bytes.
+ * The Hedera transaction id inside the signed transaction bytes, or undefined if the payload carries none we can decode.
+ * Never read an id from any other payload field: those are whatever the payer chose to send.
+ */
+export function signedTransactionId(payload: PaymentPayload): string | undefined {
+  const tx = (payload.payload as { transaction?: unknown } | undefined)?.transaction;
+  if (typeof tx !== "string" || !tx) return undefined;
+  try {
+    return inspectHederaTransaction(tx).transactionId;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Replay key for a Hedera x402 payload: the transaction id from the signed bytes (unique on Hedera, and what the
+ * mirror node can look up). Falls back to a hash of the bytes, then of the whole payload, when they cannot be decoded.
  */
 export function replayKey(payload: PaymentPayload): string {
-  const p = payload.payload as { transactionId?: string; transaction?: string } | undefined;
-  if (p?.transactionId) return p.transactionId;
+  const id = signedTransactionId(payload);
+  if (id) return id;
+  const p = payload.payload as { transaction?: string } | undefined;
   if (typeof p?.transaction === "string") {
     return "tx:" + createHash("sha256").update(p.transaction).digest("hex");
   }

@@ -330,7 +330,7 @@ export interface Info {
   llm: { host: string; model: string; available: boolean };
   buyerTokenRequired: boolean;
   /** Cap of the shared demo wallet (signed-in users get their own, see AgentWalletInfo). null when the server can't read it. */
-  spendCap: { enabled: boolean; limitUsdc: string; windowMinutes: number; usedUsdc: string; remainingUsdc: string } | null;
+  spendCap: SpendCapStatus | null;
   /** Last pass of each background worker that has run. */
   workers: Record<string, { lastTick: string; ok: boolean }>;
 }
@@ -450,7 +450,7 @@ export interface AgentWalletInfo {
   balance: string | null;
   balanceUsdc: string | null;
   balanceError: string | null;
-  spendCap: { enabled: boolean; limitUsdc: string; windowMinutes: number; usedUsdc: string; remainingUsdc: string };
+  spendCap: SpendCapStatus;
   explorer: string;
   /** The user's own Ollama settings for planning (never the key). null = their runs plan on the server's key. */
   plannerLlm: { host: string; model: string; hasKey: boolean } | null;
@@ -495,4 +495,13 @@ export interface McpSaved {
   skipped: { tool: string; reason: string }[];
   removed: string[];
   hasToken: boolean;
+}
+
+/** A wallet's rolling spend cap, as the API's SpendCap.status() reports it. Amounts are in the rail's asset. */
+export interface SpendCapStatus {
+  enabled: boolean;
+  windowMinutes: number;
+  limitDisplay: string;
+  usedDisplay: string;
+  remainingDisplay: string;
 }

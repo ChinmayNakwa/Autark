@@ -77,6 +77,7 @@ export async function proveBuiltIns() {
   }
 }
 
+const isEvmAddress = (v: string) => /^0x[0-9a-fA-F]{40}$/.test(v);
 const pub = createPublicClient({ chain: baseSepolia, transport: http(config.rpcUrl) });
 const walletCache = new Map<string, { at: number; nonce: number; usdc: bigint; contract: boolean } | null>();
 async function walletHistory(address: string) {
@@ -84,10 +85,12 @@ async function walletHistory(address: string) {
   const hit = walletCache.get(key);
   if (hit !== undefined && hit !== null && Date.now() - hit.at < 10 * 60_000) return hit;
   if (process.env.VITEST) return null;
+  // EVM history only: on the Hedera rail the asset is an HTS/HBAR id (0.0.x), so there is nothing to read here.
+  if (!isEvmAddress(USDC_ADDRESS) || !isEvmAddress(address)) return null;
   try {
     const [nonce, usdc, code] = await Promise.all([
       pub.getTransactionCount({ address: address as Hex }),
-      pub.readContract({ address: USDC_ADDRESS, abi: erc20Abi, functionName: "balanceOf", args: [address as Hex] }),
+      pub.readContract({ address: USDC_ADDRESS as Hex, abi: erc20Abi, functionName: "balanceOf", args: [address as Hex] }),
       pub.getCode({ address: address as Hex }),
     ]);
     const v = { at: Date.now(), nonce, usdc, contract: Boolean(code && code !== "0x") };

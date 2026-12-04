@@ -10,6 +10,7 @@ import type {
 import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
+import { mirrorTransactionId } from "./mirror.js";
 import { replayKey as hederaReplayKey } from "./replay.js";
 
 export interface HederaRailOptions {
@@ -156,7 +157,7 @@ export class HederaPaymentRail implements PaymentRail {
 
   async lookup(key: string): Promise<LookupResult> {
     if (key.startsWith("tx:") || key.startsWith("sig:")) return { status: "not_found" };
-    const res = await fetch(`${this.mirrorUrl}/transactions/${encodeURIComponent(key)}`);
+    const res = await fetch(`${this.mirrorUrl}/transactions/${encodeURIComponent(mirrorTransactionId(key))}`);
     if (res.status === 404) return { status: "not_found" };
     if (!res.ok) return { status: "pending" };
     const body = (await res.json()) as { transactions?: { result?: string; transaction_id?: string }[] };

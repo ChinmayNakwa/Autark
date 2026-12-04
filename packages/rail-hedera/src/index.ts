@@ -17,7 +17,9 @@ export type { PaidRouteOptions } from "./paidRoute.js";
 export { getResourceServer, resetResourceServer } from "./resourceServer.js";
 export type { ResourceServerOptions } from "./resourceServer.js";
 
-export { replayKey, memoryReplayGuard } from "./replay.js";
+export { replayKey, signedTransactionId, memoryReplayGuard } from "./replay.js";
+export { creditTo, findSettledTransfer, mirrorTransactionId } from "./mirror.js";
+export type { MirrorTransaction, SettledTransfer } from "./mirror.js";
 export type { ReplayGuard } from "./replay.js";
 
 export type {

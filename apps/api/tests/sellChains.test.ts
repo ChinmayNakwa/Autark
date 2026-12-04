@@ -19,7 +19,8 @@ vi.mock("../src/x402/resourceServer.js", async () => {
       buildPaymentRequirements: async (o: any) => accept({ payTo: o.payTo, amount: o.price.amount }),
       createPaymentRequiredResponse: async (reqs: unknown, resource: unknown, error: string) => ({ x402Version: 2, error, resource, accepts: [reqs] }),
       findMatchingRequirements: (reqs: any) => reqs[0] ?? reqs,
-      verifyPayment: async () => ({ isValid: true }),
+      // Like a real facilitator, verify names the payer (Hedera payloads carry only the signed bytes).
+      verifyPayment: async () => ({ isValid: true, payer: "0x" + "99".repeat(20) }),
       settlePayment: async () => {
         fake.settleCalls++;
         return { success: true, transaction: "0x" + "ab".repeat(32), network: NETWORK, payer: "0x" + "99".repeat(20) };

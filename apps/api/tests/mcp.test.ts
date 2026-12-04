@@ -1,27 +1,30 @@
 import { x402Client } from "@x402/core/client";
-import { registerExactEvmScheme } from "@x402/evm/exact/client";
+import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
+import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { MCP_PAYMENT_META_KEY, MCP_PAYMENT_RESPONSE_META_KEY } from "@x402/mcp";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NETWORK, USDC_ADDRESS } from "../src/config.js";
 import { db } from "../src/db.js";
 import { SELLER } from "./helpers.js";
 
-// The real x402 resource server and @x402/mcp wrapper, backed by a fake facilitator (no chain, no network).
-const fake = vi.hoisted(() => ({ verifyCalls: 0, settleCalls: 0 }));
+// The real x402 resource server and @x402/mcp wrapper with the Hedera exact scheme, backed by a fake facilitator
+// (no chain, no network).
+const fake = vi.hoisted(() => ({ verifyCalls: 0, settleCalls: 0, payer: "0.0.2001", feePayer: "0.0.7000" }));
 vi.mock("../src/x402/resourceServer.js", async () => {
   const { x402ResourceServer } = await import("@x402/core/server");
-  const { registerExactEvmScheme } = await import("@x402/evm/exact/server");
-  const { NETWORK } = await import("../src/config.js");
+  const { ExactHederaScheme } = await import("@x402/hedera/exact/server");
+  const { ASSET, ASSET_DECIMALS, NETWORK } = await import("../src/config.js");
   const facilitator = {
-    getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: NETWORK }], extensions: [], signers: {} }),
-    verify: async (p: any) => (fake.verifyCalls++, { isValid: true, payer: p.payload.authorization.from }),
-    settle: async (p: any) => (
-      fake.settleCalls++, { success: true, transaction: "0x" + "ab".repeat(32), network: NETWORK, payer: p.payload.authorization.from }
-    ),
+    getSupported: async () => ({
+      kinds: [{ x402Version: 2, scheme: "exact", network: NETWORK, extra: { feePayer: fake.feePayer } }],
+      extensions: [],
+      signers: {},
+    }),
+    verify: async () => (fake.verifyCalls++, { isValid: true, payer: fake.payer }),
+    settle: async () => (fake.settleCalls++, { success: true, transaction: "0.0.2001@1700000000.000000001", network: NETWORK, payer: fake.payer }),
   };
   const server = new x402ResourceServer(facilitator as any);
-  registerExactEvmScheme(server, { networks: [NETWORK] });
+  server.register("hedera:*", new ExactHederaScheme({ defaultAssets: { [NETWORK]: { asset: ASSET, decimals: ASSET_DECIMALS } } } as any));
   const ready = server.initialize().then(() => server);
   return { getResourceServer: () => ready };
 });
@@ -65,10 +68,10 @@ async function rpc(method: string, params: Record<string, unknown> = {}) {
 const call = (name: string, args: Record<string, unknown>, payment?: unknown) =>
   rpc("tools/call", { name, arguments: args, ...(payment ? { _meta: { [MCP_PAYMENT_META_KEY]: payment } } : {}) });
 
-const buyer = privateKeyToAccount(generatePrivateKey());
-const payClient = new x402Client();
-registerExactEvmScheme(payClient, { signer: buyer, networks: [NETWORK] });
-/** Ask for the 402, then sign it with a real EIP-3009 authorisation, as an off-the-shelf x402 MCP client would. */
+const payClient = new x402Client()
+  .register("hedera:*", new ExactHederaScheme(createClientHederaSigner(fake.payer, PrivateKey.generateECDSA(), { network: NETWORK as "hedera:testnet" })))
+  .setSpendControls({ allowedAssets: [{ network: NETWORK, asset: USDC_ADDRESS, maxAmountPerPayment: "1000000" }] });
+/** Ask for the 402, then sign it with a real Hedera transfer, as an off-the-shelf x402 MCP client would. */
 async function signedPayment(tool: string, args: Record<string, unknown>) {
   const unpaid = await call(tool, args);
   return payClient.createPaymentPayload(unpaid.structuredContent);
@@ -103,7 +106,7 @@ describe("paid MCP tools", () => {
     const r = await call("test_fx", { from: "GBP", to: "INR" }, payment);
     expect(r.isError).toBeFalsy();
     expect(JSON.parse(r.content[0].text)).toEqual({ rate: 1.25 });
-    expect(r._meta[MCP_PAYMENT_RESPONSE_META_KEY]).toMatchObject({ success: true, transaction: "0x" + "ab".repeat(32) });
+    expect(r._meta[MCP_PAYMENT_RESPONSE_META_KEY]).toMatchObject({ success: true, transaction: "0.0.2001@1700000000.000000001" });
     expect(fake.settleCalls).toBe(1);
     expect(sales()).toEqual([{ seller: "test-fx", status: "paid", amount: "1000" }]);
   });

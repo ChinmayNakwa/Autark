@@ -67,7 +67,7 @@ export function AgentWalletCard() {
     setWorking("fund");
     setNotice(null);
     try {
-      await fundAgentWallet({ agent: agent.address, usdc: agent.asset, units }, (hash) =>
+      await fundAgentWallet({ agent: agent.address, asset: agent.asset, units }, (hash) =>
         setNotice({ tone: "info", text: "Sent. Waiting for the network to confirm…", href: `https://sepolia.basescan.org/tx/${hash}` }),
       );
       await mutate();
