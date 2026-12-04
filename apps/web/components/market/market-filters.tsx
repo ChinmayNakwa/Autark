@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { KIND_LABEL } from "@/lib/format";
 import { spring } from "@/lib/motion";
+import { useRail } from "@/lib/use-rail";
 
 export interface MarketFilters {
   category: string;
@@ -56,6 +57,7 @@ export function MarketFiltersBar({
   onSearch: () => void;
   count?: number;
 }) {
+  const symbol = useRail().asset.symbol;
   const set = (patch: Partial<MarketFilters>) =>
     onChange({ ...value, ...patch });
   const shortcut = useShortcutLabel();
@@ -110,7 +112,7 @@ export function MarketFiltersBar({
       <div className="flex flex-wrap items-end gap-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="f-max" className="text-xs text-muted-foreground">
-            Max price (USDC)
+            Max price ({symbol})
           </Label>
           <Input
             id="f-max"

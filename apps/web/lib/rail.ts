@@ -8,11 +8,26 @@ export interface Rail {
   explorerTx: string;
 }
 
-/** Until /api/info answers: Hedera testnet USDC (HTS 0.0.429274, 6 decimals), looked up on HashScan. */
+/**
+ * Until /api/info answers, and for anything rendered before it does: the same defaults as the API's config (HBAR on
+ * Hedera testnet, 8 decimals, HashScan). Plain formatting helpers (amount(), assetSymbol()) read this during render, so
+ * it must match what the API pays in, or amounts show with the wrong decimals until a component re-renders.
+ * An API on another asset sets the same values here at build time (NEXT_PUBLIC_* are inlined on server and client alike,
+ * so hydration still matches), e.g. NEXT_PUBLIC_PAYMENT_ASSET=0.0.429274 NEXT_PUBLIC_PAYMENT_ASSET_DECIMALS=6
+ * NEXT_PUBLIC_PAYMENT_ASSET_SYMBOL=USDC for testnet USDC.
+ */
+const DEFAULT_NETWORK = process.env.NEXT_PUBLIC_PAYMENT_NETWORK || "hedera:testnet";
+const DEFAULT_ASSET = process.env.NEXT_PUBLIC_PAYMENT_ASSET || "0.0.0";
+const DEFAULT_HBAR = DEFAULT_ASSET === "0.0.0";
+
 export const DEFAULT_RAIL: Rail = {
-  network: "hedera:testnet",
-  asset: { id: "0.0.429274", symbol: "USDC", decimals: 6 },
-  explorerTx: "https://hashscan.io/testnet/transaction/",
+  network: DEFAULT_NETWORK,
+  asset: {
+    id: DEFAULT_ASSET,
+    symbol: process.env.NEXT_PUBLIC_PAYMENT_ASSET_SYMBOL || (DEFAULT_HBAR ? "HBAR" : "USDC"),
+    decimals: Number(process.env.NEXT_PUBLIC_PAYMENT_ASSET_DECIMALS || (DEFAULT_HBAR ? 8 : 6)),
+  },
+  explorerTx: DEFAULT_NETWORK.startsWith("hedera:") ? `https://hashscan.io/${DEFAULT_NETWORK.split(":")[1]}/transaction/` : "",
 };
 
 let current: Rail = DEFAULT_RAIL;

@@ -46,7 +46,7 @@ export function LiveFeed() {
           <div className="font-mono text-sm text-muted-foreground">
             total paid{" "}
             <span className="text-primary">
-              {usdc(data?.totalPaid)} ${assetSymbol()}
+              {usdc(data?.totalPaid)} {assetSymbol()}
             </span>
           </div>
         </div>

@@ -12,6 +12,7 @@ import { ADVERSARIAL_IDS, pct, usdc } from "@/lib/format";
 import type { Service } from "@/lib/types";
 import { spring, transition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { useRail } from "@/lib/use-rail";
 
 /**
  * The card's border draws itself on hover: top, right, bottom, left in turn.
@@ -45,6 +46,7 @@ export function ServiceCard({
   onCompare?: () => void;
   comparing?: boolean;
 }) {
+  const symbol = useRail().asset.symbol;
   const adversarial = ADVERSARIAL_IDS.has(service.id);
   const rep = service.reputation;
 
@@ -94,7 +96,7 @@ export function ServiceCard({
             <span className="font-mono text-2xl text-primary">
               {usdc(service.price)}
             </span>
-            <span className="text-xs text-muted-foreground">USDC / call</span>
+            <span className="text-xs text-muted-foreground">{symbol} / call</span>
             {service.credibility ? (
               <CredibilityBadge score={service.credibility.score} level={service.credibility.level} className="ml-auto self-center" />
             ) : null}

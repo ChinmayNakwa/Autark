@@ -30,7 +30,7 @@ export function AttackBoard() {
             <span className="text-2xl text-primary">
               <Counter value={data?.total ?? 0} />
             </span>{" "}
-            blocked · {usdc(data?.notPaidUnits)} ${assetSymbol()} asked for and never paid
+            blocked · {usdc(data?.notPaidUnits)} {assetSymbol()} asked for and never paid
           </p>
         </div>
 

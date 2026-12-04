@@ -3,8 +3,10 @@
 import { PageIntro } from "@/components/page-intro";
 import { MoneyFlow } from "@/components/flow/money-flow";
 import { useInfo, useLedger } from "@/lib/hooks";
+import { useRail } from "@/lib/use-rail";
 
 export default function FlowPage() {
+  const symbol = useRail().asset.symbol;
   const { data, error, isLoading } = useLedger();
   const { data: info } = useInfo();
 
@@ -13,7 +15,7 @@ export default function FlowPage() {
       <PageIntro
         eyebrow="who paid whom"
         title="Money flow"
-        description="Every wallet that moved testnet USDC, and every payment between them: buyers on the left, chains that both earn and hire in the middle, sellers on the right. Each line is real on-chain transfers (latest 500 ledger rows)."
+        description={`Every wallet that moved testnet ${symbol}, and every payment between them: buyers on the left, chains that both earn and hire in the middle, sellers on the right. Each line is real on-chain transfers (latest 500 ledger rows).`}
       />
 
       {/* Holds the footer below the fold while the graph loads (no layout shift). */}

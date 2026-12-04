@@ -42,7 +42,7 @@ export function SalesTable({
             title={s.seller}
             sub={clock(s.ts)}
             status={<StatusBadge status={s.status} />}
-            amount={`${amount(s.amount)} ${assetSymbol()}`}
+            amount={amount(s.amount)}
             fields={[
               ["payer", <AddrLink key="p" address={s.payer} />],
               ["latency", `${s.latency_ms} ms`],

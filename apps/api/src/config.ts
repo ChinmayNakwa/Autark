@@ -1,4 +1,7 @@
-import "dotenv/config";
+import { config as loadDotenv } from "dotenv";
+
+// Tests run on the fixed settings in vitest.config.ts only: a developer's apps/api/.env must not leak into them.
+if (!process.env.VITEST) loadDotenv({ quiet: true });
 
 const env = (key: string, fallback = "") => (process.env[key] ?? fallback).trim();
 

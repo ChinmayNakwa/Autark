@@ -3,17 +3,20 @@
 import { ArrowDownIcon } from "lucide-react";
 import { useLedger } from "@/lib/hooks";
 import { useNow } from "@/lib/clock";
-import { ago, assetSymbol } from "@/lib/format";
+import { ago } from "@/lib/format";
+import { useRail } from "@/lib/use-rail";
 import { Counter } from "./counter";
-import { rail } from "@/lib/rail";
 
-/** Hero strip: payments settled and {assetSymbol()} moved so far, from the live ledger. */
+/** Hero strip: payments settled and how much of the payment asset moved so far, from the live ledger. */
 export function LiveTicker() {
   const { data, error } = useLedger();
   const now = useNow();
 
   const paid = (data?.entries ?? []).filter((e) => e.status === "paid");
-  const volume = Number(data?.totalPaid ?? "0") / 10 ** rail().asset.decimals;
+  const { asset } = useRail();
+  const volume = Number(data?.totalPaid ?? "0") / 10 ** asset.decimals;
+  // Enough decimals that a tiny total (0.00001 HBAR) does not show as 0, never more than the asset has.
+  const decimals = volume > 0 ? Math.min(asset.decimals, Math.max(4, Math.ceil(-Math.log10(volume)))) : 4;
   const last = paid[0]?.ts;
 
   return (
@@ -45,9 +48,9 @@ export function LiveTicker() {
           </span>
           <span>
             <span className="text-foreground">
-              <Counter value={volume} decimals={4} />
+              <Counter value={volume} decimals={decimals} />
             </span>{" "}
-            {assetSymbol()} moved
+            {asset.symbol} moved
           </span>
           {last && now ? <span>last {ago(last, now)}</span> : null}
           <a

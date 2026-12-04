@@ -64,6 +64,7 @@ export class SafePayer {
       cap,
       allowPrivateEndpoints: config.allowPrivateEndpoints,
       explorerBase: EXPLORER_TX,
+      mirrorUrl: config.hedera.mirrorUrl,
       onLedger: (row) => {
         const saved = addLedger({
           runId: row.runId,

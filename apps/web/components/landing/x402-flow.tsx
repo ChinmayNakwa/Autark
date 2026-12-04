@@ -18,6 +18,7 @@ import { getLenis } from "@/lib/scroll";
 import { gsapEase, transition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { Reveal } from "./reveal";
+import { useRail } from "@/lib/use-rail";
 
 /** The `scene:` variant in globals.css, minus reduced motion (useGsap handles that). */
 const SCENE_QUERY = "(min-width: 48rem) and (min-height: 37.5rem)";
@@ -56,7 +57,7 @@ const STEPS: Step[] = [
     tone: "border-info/30 bg-info/10 text-info",
     wire: [
       ["402 Payment Required", "text-info"],
-      ["PAYMENT-REQUIRED  0.005 USDC · Hedera", "text-foreground"],
+      ["PAYMENT-REQUIRED  0.005 {asset} · Hedera", "text-foreground"],
       ["network hedera:testnet · payTo 0.0.5123456", "text-muted-foreground"],
     ],
   },
@@ -302,12 +303,16 @@ export function X402Flow() {
 }
 
 function Wire({ step }: { step: Step }) {
-  return step.wire.map(([text, tone], j) => (
-    <div key={j} className={cn(tone, j > 0 && "pl-4")}>
-      {j === 0 && (step.dir === "out" ? "→ " : "← ")}
-      {text}
-    </div>
-  ));
+  const symbol = useRail().asset.symbol;
+  return step.wire.map(([raw, tone], j) => {
+    const text = raw.replace("{asset}", symbol);
+    return (
+      <div key={j} className={cn(tone, j > 0 && "pl-4")}>
+        {j === 0 && (step.dir === "out" ? "→ " : "← ")}
+        {text}
+      </div>
+    );
+  });
 }
 
 /** The buyer ⇄ seller stage. Pure decoration: the list beside it says it all. */

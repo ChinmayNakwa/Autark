@@ -12,6 +12,7 @@ import { AddrLink } from "@/components/tx-link";
 import { CallStrip, MetricBars, PointsBar, Radar, SERIES } from "./charts";
 import { CredibilityBadge } from "./credibility-badge";
 import { cn } from "@/lib/utils";
+import { useRail } from "@/lib/use-rail";
 
 const AXES: { key: CompareMetric; label: string }[] = [
   { key: "reputation", label: "reputation" },
@@ -63,6 +64,7 @@ function metricLabel(m: CompareMetric, c: CompareCandidate) {
  * step, a radar of every parameter, per-parameter bars, recent call history and the selected seller's credibility checks.
  */
 export function CompareDashboard({ category, selected, onClose, onSelect }: { category: Category; selected: string; onClose: () => void; onSelect: (id: string) => void }) {
+  const symbol = useRail().asset.symbol;
   const { data, error, isLoading } = useCompare(category, selected);
   const [metric, setMetric] = useState<CompareMetric>("reputation");
 
@@ -137,7 +139,7 @@ export function CompareDashboard({ category, selected, onClose, onSelect }: { ca
                       {c.verification === "mismatch" ? <ShieldAlertIcon className="size-3.5 text-bad" /> : null}
                     </span>
                     <span className="block font-mono text-[11px] text-muted-foreground">
-                      {usdc(c.price)} USDC · rep {pct(c.reputation.score)} · {c.reputation.medianLatencyMs ?? "n/a"} ms
+                      {usdc(c.price)} {symbol} · rep {pct(c.reputation.score)} · {c.reputation.medianLatencyMs ?? "n/a"} ms
                     </span>
                   </span>
                   {c.credibility ? <CredibilityBadge score={c.credibility.score} level={c.credibility.level} /> : null}
@@ -201,7 +203,7 @@ export function CompareDashboard({ category, selected, onClose, onSelect }: { ca
               ))}
             </ul>
             <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-              payTo <AddrLink address={sel.payTo} /> · bond {sel.stake.stakedUsdc} USDC{sel.stake.unlockAt ? " (unstaking)" : ""}
+              payTo <AddrLink address={sel.payTo} /> · bond {sel.stake.stakedUsdc} {symbol}{sel.stake.unlockAt ? " (unstaking)" : ""}
             </div>
           </div>
         ) : null}

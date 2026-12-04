@@ -13,6 +13,7 @@ import { useAgentWallet, useInfo } from "@/lib/hooks";
 import { fundAgentWallet, walletErrorMessage } from "@/lib/wallet";
 import { PlannerLlmForm } from "./planner-llm-form";
 import { SpendCapBar } from "./spend-cap-bar";
+import { useRail } from "@/lib/use-rail";
 
 type Notice = { tone: "ok" | "bad" | "info"; text: string; href?: string | null };
 
@@ -24,6 +25,7 @@ const TONE = {
 
 /** The signed-in user's own agent wallet: where the Scout's money comes from. Signed out, runs use the shared demo wallet. */
 export function AgentWalletCard() {
+  const symbol = useRail().asset.symbol;
   const { address, loading, busy, signIn } = useAuth();
   const { data: info } = useInfo();
   const { data: agent, error, mutate } = useAgentWallet(Boolean(address));
@@ -41,7 +43,7 @@ export function AgentWalletCard() {
         </CardHeader>
         <CardContent className="flex flex-col items-start gap-3 text-sm text-muted-foreground">
           <p>
-            Sign in to give your buyer agent its own wallet. You put in a little test USDC, the agent spends only that, and you can take the rest back. Signed out, runs use the shared demo wallet.
+            Sign in to give your buyer agent its own wallet. You put in a little test {symbol}, the agent spends only that, and you can take the rest back. Signed out, runs use the shared demo wallet.
           </p>
           {info?.spendCap ? (
             <div className="w-full max-w-md">
@@ -63,7 +65,7 @@ export function AgentWalletCard() {
   async function fund() {
     if (!agent) return;
     const units = toUnits(amount);
-    if (!units || Number(units) === 0) return setNotice({ tone: "bad", text: "Enter an amount like 0.1 (USDC)." });
+    if (!units || Number(units) === 0) return setNotice({ tone: "bad", text: `Enter an amount like 0.1 (${symbol}).` });
     setWorking("fund");
     setNotice(null);
     try {
@@ -71,7 +73,7 @@ export function AgentWalletCard() {
         setNotice({ tone: "info", text: "Sent. Waiting for the network to confirm…", href: `https://sepolia.basescan.org/tx/${hash}` }),
       );
       await mutate();
-      setNotice({ tone: "ok", text: `${amount} USDC arrived in your agent wallet.` });
+      setNotice({ tone: "ok", text: `${amount} ${symbol} arrived in your agent wallet.` });
     } catch (e) {
       const msg = walletErrorMessage(e);
       setNotice(msg ? { tone: "bad", text: msg } : null);
@@ -82,7 +84,7 @@ export function AgentWalletCard() {
 
   async function withdraw(all: boolean) {
     const units = all ? "all" : toUnits(withdrawAmount);
-    if (!units || units === "0") return setNotice({ tone: "bad", text: "Enter an amount like 0.05 (USDC) to withdraw." });
+    if (!units || units === "0") return setNotice({ tone: "bad", text: `Enter an amount like 0.05 (${symbol}) to withdraw.` });
     if (!all && Number(units) > Math.round(balance)) return setNotice({ tone: "bad", text: "Your agent wallet holds less than that." });
     if (all && !window.confirm("Send everything in your agent wallet back to your own wallet?")) return;
     setWorking("withdraw");
@@ -90,7 +92,7 @@ export function AgentWalletCard() {
     try {
       const w = await withdrawFromAgent(units);
       await mutate();
-      setNotice({ tone: "ok", text: `${w.amount_usdc} USDC is on its way back to your wallet.`, href: w.explorer });
+      setNotice({ tone: "ok", text: `${w.amount_usdc} ${symbol} is on its way back to your wallet.`, href: w.explorer });
     } catch (e) {
       setNotice({ tone: "bad", text: e instanceof Error ? e.message : "Withdrawal failed." });
     } finally {
@@ -137,7 +139,7 @@ export function AgentWalletCard() {
               <div className="flex flex-col items-start sm:items-end">
                 <span className="text-xs text-muted-foreground">Balance</span>
                 <span className="font-mono text-2xl text-primary">
-                  {agent.balanceUsdc ?? "?"} <span className="text-xs text-muted-foreground">USDC</span>
+                  {agent.balanceUsdc ?? "?"} <span className="text-xs text-muted-foreground">{symbol}</span>
                 </span>
                 {agent.balanceError ? <span className="text-[11px] text-warn">{agent.balanceError}</span> : null}
               </div>
@@ -146,7 +148,7 @@ export function AgentWalletCard() {
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="fund-amount" className="text-xs text-muted-foreground">
-                  Add funds (USDC)
+                  Add funds ({symbol})
                 </Label>
                 <Input id="fund-amount" inputMode="decimal" className="w-28 font-mono" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </div>
@@ -158,7 +160,7 @@ export function AgentWalletCard() {
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="withdraw-amount" className="text-xs text-muted-foreground">
-                  Withdraw (USDC)
+                  Withdraw ({symbol})
                 </Label>
                 <Input id="withdraw-amount" inputMode="decimal" placeholder="0.05" className="w-28 font-mono" value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} />
               </div>
@@ -171,7 +173,7 @@ export function AgentWalletCard() {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Adding funds is a normal USDC transfer from your wallet; it needs a little Base Sepolia ETH for gas. Test USDC: faucet.circle.com. Withdrawing needs no gas and always goes back to the wallet you signed in with.
+              Adding funds is a normal {symbol} transfer from your browser wallet on Hedera. Withdrawing always goes back to the wallet you signed in with.
             </p>
 
             {notice ? (
@@ -190,7 +192,7 @@ export function AgentWalletCard() {
                 Recent withdrawals:{" "}
                 {agent.withdrawals.slice(0, 3).map((w) => (
                   <span key={w.id} className="mr-3 font-mono">
-                    {w.amount_usdc} USDC {w.status}
+                    {w.amount_usdc} {symbol} {w.status}
                     {w.explorer ? (
                       <>
                         {" "}

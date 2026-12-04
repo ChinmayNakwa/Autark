@@ -15,10 +15,12 @@ import {
 import { useLedger } from "@/lib/hooks";
 import { usdc } from "@/lib/format";
 import type { LedgerStatus } from "@/lib/types";
+import { useRail } from "@/lib/use-rail";
 
 const ALL = "all";
 
 export default function LedgerPage() {
+  const symbol = useRail().asset.symbol;
   const [runId, setRunId] = useState(ALL);
 
   const { data: all } = useLedger();
@@ -42,7 +44,7 @@ export default function LedgerPage() {
         <Stat
           className="col-span-2 sm:col-span-1"
           label="Total paid"
-          value={`${usdc(data?.totalPaid)} USDC`}
+          value={`${usdc(data?.totalPaid)} ${symbol}`}
           hint={`${data?.totalPaid ?? "0"} units`}
         />
         <Stat

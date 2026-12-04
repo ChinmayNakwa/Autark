@@ -20,6 +20,7 @@ import { AgentWalletCard } from "@/components/agent/agent-wallet-card";
 import { PageIntro } from "@/components/page-intro";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useRail } from "@/lib/use-rail";
 
 /** Scroll a card to the middle of the screen, focus it and wash it briefly. */
 function revealCard(el: HTMLElement) {
@@ -41,15 +42,16 @@ function revealCard(el: HTMLElement) {
   }
 }
 
-function filterLabels(f: MarketFilters) {
+function filterLabels(f: MarketFilters, symbol: string) {
   const out: string[] = [];
   if (f.category) out.push(`category ${f.category}`);
   if (f.kind) out.push(`kind ${KIND_LABEL[f.kind as keyof typeof KIND_LABEL] ?? f.kind}`);
-  if (f.maxPrice) out.push(`max ${f.maxPrice} USDC`);
+  if (f.maxPrice) out.push(`max ${f.maxPrice} ${symbol}`);
   return out;
 }
 
 export default function MarketplacePage() {
+  const symbol = useRail().asset.symbol;
   const [filters, setFilters] = useState<MarketFilters>(DEFAULT_FILTERS);
   const [searching, setSearching] = useState(false);
   const [compare, setCompare] = useState<{ category: Category; id: string } | null>(null);
@@ -115,14 +117,14 @@ export default function MarketplacePage() {
     setFilters({ ...DEFAULT_FILTERS, sort: filters.sort });
   }
 
-  const active = filterLabels(filters);
+  const active = filterLabels(filters, symbol);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-10">
       <PageIntro
         eyebrow="registry"
         title="Marketplace"
-        description="Every listed service, with a reputation computed from the buyer's ledger and a credibility score from proofs that need no KYC. Prices are per call in USDC; the buyer ranks sellers by reputation, then price, then credibility, then latency, and fails over when a seller misbehaves. Press Compare on any card to see exactly why one seller is picked over another."
+        description={`Every listed service, with a reputation computed from the buyer's ledger and a credibility score from proofs that need no KYC. Prices are per call in ${symbol}; the buyer ranks sellers by reputation, then price, then credibility, then latency, and fails over when a seller misbehaves. Press Compare on any card to see exactly why one seller is picked over another.`}
       >
         <div className="font-mono text-xs text-muted-foreground">
           API:{" "}

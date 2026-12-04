@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { ADVERSARIAL_IDS, pct, usdc } from "@/lib/format";
 import { transition } from "@/lib/motion";
 import type { Service } from "@/lib/types";
+import { useRail } from "@/lib/use-rail";
 
 /** Best matches first: name or id prefix, then name or id, then the rest of the listing. */
 function rank(services: Service[], query: string): Service[] {
@@ -44,6 +45,7 @@ export function ServiceSearch({
   services: Service[];
   onPick: (service: Service) => void;
 }) {
+  const symbol = useRail().asset.symbol;
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const picked = useRef<Service | null>(null);
@@ -163,7 +165,7 @@ export function ServiceSearch({
                           {s.reputation.attempts ? `${pct(s.reputation.successRate)} success` : "no calls yet"}
                         </div>
                       </div>
-                      <span className="shrink-0 font-mono text-xs text-primary">{usdc(s.price)} USDC</span>
+                      <span className="shrink-0 font-mono text-xs text-primary">{usdc(s.price)} {symbol}</span>
                       {i === current ? (
                         <CornerDownLeftIcon className="size-3.5 shrink-0 text-muted-foreground" />
                       ) : null}

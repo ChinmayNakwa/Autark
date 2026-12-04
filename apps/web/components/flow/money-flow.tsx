@@ -9,6 +9,7 @@ import { TxLink } from "@/components/tx-link";
 import { clock, short, usdc } from "@/lib/format";
 import { useFreshIds } from "@/lib/use-fresh";
 import type { LedgerEntry } from "@/lib/types";
+import { useRail } from "@/lib/use-rail";
 
 interface Node {
   address: string;
@@ -125,6 +126,7 @@ const pressable = (select: () => void) => ({
 });
 
 export function MoneyFlow({ entries, demoBuyer }: { entries: LedgerEntry[]; demoBuyer?: string | null }) {
+  const symbol = useRail().asset.symbol;
   const flow = buildFlow(entries, demoBuyer);
   const [selected, setSelected] = useState<string | null>(null);
   const reduced = useReducedMotion();
@@ -143,12 +145,12 @@ export function MoneyFlow({ entries, demoBuyer }: { entries: LedgerEntry[]; demo
   }
 
   const describe = (e: Edge) =>
-    `${name(e.from)} paid ${name(e.to)} ${e.count}× for ${usdc(e.total)} USDC${e.rejected ? `, ${e.rejected} with output rejected` : ""}`;
+    `${name(e.from)} paid ${name(e.to)} ${e.count}× for ${usdc(e.total)} ${symbol}${e.rejected ? `, ${e.rejected} with output rejected` : ""}`;
 
   return (
     <div className="flex flex-col gap-4">
       <p className="font-mono text-xs text-muted-foreground">
-        {flow.nodes.length} wallets · {flow.payments} payments · {usdc(flow.total)} USDC moved · line width = USDC ·{" "}
+        {flow.nodes.length} wallets · {flow.payments} payments · {usdc(flow.total)} {symbol} moved · line width = amount ·{" "}
         <span className="text-bad">dashed = paid, output rejected</span>
       </p>
 
@@ -183,7 +185,7 @@ export function MoneyFlow({ entries, demoBuyer }: { entries: LedgerEntry[]; demo
             <g
               key={n.address}
               {...pressable(() => toggle(n.address))}
-              aria-label={`${n.name}, ${usdc(n.volume)} USDC in and out`}
+              aria-label={`${n.name}, ${usdc(n.volume)} ${symbol} in and out`}
               aria-pressed={selected === n.address}
               className="cursor-pointer outline-none focus-visible:[&>rect]:stroke-ring"
             >

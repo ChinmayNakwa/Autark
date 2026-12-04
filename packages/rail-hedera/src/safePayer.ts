@@ -14,9 +14,11 @@ import {
   fromUnits,
   SpendCap,
   type CapReservation,
+  type Reservation,
   validate,
 } from "@autark/core";
 import { checkAgainstListing } from "./checkListing.js";
+import { findSettledTransfer } from "./mirror.js";
 import { replayKey } from "./replay.js";
 import type { LedgerAuth, LedgerStatus, OnLedger, PaidService } from "./types.js";
 
@@ -47,7 +49,14 @@ export interface SafePayerOptions {
   onLedger?: OnLedger;
   allowPrivateEndpoints?: boolean;
   explorerBase?: string;
+  /** Mirror node REST base, to learn whether a signed payment landed after all. */
+  mirrorUrl?: string;
 }
+
+/** Hedera never accepts a transaction more than 180 s after its valid start, so a signed transfer is dead by then. */
+const SIGNATURE_LIFETIME_S = 180;
+/** Time for a transfer that landed at the last moment to show up on the mirror node. */
+const MIRROR_GRACE_S = 20;
 
 function buildRequest(service: Pick<PaidService, "endpoint" | "method">, input: Record<string, unknown>) {
   if (service.method === "GET") {
@@ -88,6 +97,7 @@ export class SafePayer {
   private readonly onLedger?: OnLedger;
   private readonly allowPrivate: boolean;
   private readonly explorerBase: string;
+  private readonly mirrorUrl: string;
   private ledgerSeq = 0;
 
   constructor(opts: SafePayerOptions) {
@@ -101,6 +111,12 @@ export class SafePayer {
     this.explorerBase =
       opts.explorerBase ??
       (this.network === "hedera:mainnet" ? "https://hashscan.io/mainnet/transaction/" : "https://hashscan.io/testnet/transaction/");
+
+    this.mirrorUrl = (
+      opts.mirrorUrl ??
+      process.env.HEDERA_MIRROR_URL ??
+      (this.network === "hedera:mainnet" ? "https://mainnet.mirrornode.hedera.com/api/v1" : "https://testnet.mirrornode.hedera.com/api/v1")
+    ).replace(/\/$/, "");
 
     const keyHex = opts.privateKey.replace(/^0x/, "");
     const key = PrivateKey.fromStringECDSA(keyHex);
@@ -120,6 +136,29 @@ export class SafePayer {
 
   explorerTx(tx: string) {
     return this.explorerBase + encodeURIComponent(tx);
+  }
+
+  /**
+   * A signed payment whose outcome we did not see (or that the seller says it did not charge): the seller holds a valid
+   * transfer until it expires, so the run's budget keeps the amount until then. After that the chain decides: if the
+   * transfer landed the amount stays spent, otherwise it goes back to the run. The ledger row is corrected separately by
+   * the app's resolver; this only frees the run's budget.
+   */
+  private holdUntilExpired(reservation: Reservation, key: string, payTo: string, asked: bigint, signedAtS: number) {
+    const dueMs = Math.max(0, (signedAtS + SIGNATURE_LIFETIME_S + MIRROR_GRACE_S) * 1000 - Date.now());
+    const timer = setTimeout(async () => {
+      // Without a real transaction id there is nothing to look up: keep the amount spent rather than guess.
+      if (key.startsWith("tx:") || key.startsWith("sig:")) return reservation.commit();
+      try {
+        const landed = await findSettledTransfer({ mirrorUrl: this.mirrorUrl, transactionId: key, payTo, asset: this.asset, minAmount: asked });
+        if (landed) reservation.commit();
+        else reservation.release();
+      } catch {
+        // Mirror node unreachable: assume it was spent, so a run can never overspend.
+        reservation.commit();
+      }
+    }, dueMs);
+    timer.unref?.();
   }
 
   async call(
@@ -274,7 +313,7 @@ export class SafePayer {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err: unknown) {
-      reservation.commit();
+      this.holdUntilExpired(reservation, key, service.payTo, asked, nowSec);
       return finish({
         status: "unconfirmed",
         paid: 0n,
@@ -308,7 +347,7 @@ export class SafePayer {
           reason: `seller settled but the response body was lost: ${(err as Error)?.message ?? err}`,
         });
       }
-      reservation.commit();
+      this.holdUntilExpired(reservation, key, service.payTo, asked, nowSec);
       return finish({
         status: "unconfirmed",
         paid: 0n,
@@ -342,12 +381,14 @@ export class SafePayer {
           /* ignore */
         }
       }
+      // The seller says it did not charge, but it still holds the signed transfer: hold the amount until that expires.
+      this.holdUntilExpired(reservation, key, service.payTo, asked, nowSec);
       if (paidRes.status === 402) return finish({ status: "failed_not_charged", paid: 0n, asked, reason: `payment rejected: ${msg}` });
       return finish({ status: "failed_not_charged", paid: 0n, asked, reason: `seller returned ${paidRes.status}: ${msg}` });
     }
 
-    reservation.commit();
     if (!charged) {
+      this.holdUntilExpired(reservation, key, service.payTo, asked, nowSec);
       return finish({
         status: "unconfirmed",
         paid: 0n,
@@ -356,6 +397,7 @@ export class SafePayer {
         reason: "200 without a successful PAYMENT-RESPONSE; settlement pending chain check",
       });
     }
+    reservation.commit();
 
     const out = validate(service.outputSchema, body);
     if (!out.ok) {
