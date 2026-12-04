@@ -118,7 +118,7 @@ Results of the drills already run:
 - **ENS endpoint records point at `http://localhost:4021`:** they must be re-written with a public URL (`ENS_ENDPOINT_BASE`) before other teams can hire the fleet by name. This matters for your third-party revenue.
 - **Your prize work, unchanged from handoff 1 §5:** Export Desk, HCS ledger and status events, solvency rules, Firm page, third-party revenue, paid inference.
 
-**Open questions for you:** answered in [ANSWERS_CHINMAY.md](./ANSWERS_CHINMAY.md)
+**Open questions for you:** answered in [HANDOFF_CHINMAY.md](./HANDOFF_CHINMAY.md)
 - [x] The HCS status event shape (`{ v:1, ts, agent, kind:"status", status, runwayHours, balanceUnits }`): still good? **Yes** — desk publishes this; Chinmay's watcher can drive `agent-status` on ENS.
 - [x] Should the Export Desk join the fleet (`desk.autark.eth`) once it sells? **Yes** — please register when convenient; today events use `brief.autark.eth`.
 - [x] Any seller payees you plan to change: **none**.
