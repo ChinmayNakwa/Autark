@@ -74,7 +74,8 @@ export async function chat(messages: ChatMessage[], opts: ChatOptions = {}): Pro
       messages,
       allowSystemInMessages: true,
       temperature: opts.temperature ?? 0.2,
-      maxRetries: 0,
+      // Groq free tier hits TPM 429s; a couple of retries with backoff usually clears it.
+      maxRetries: 2,
       abortSignal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
       ...(opts.json ? { output: Output.json() } : {}),
     });
