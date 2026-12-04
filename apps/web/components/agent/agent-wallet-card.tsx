@@ -7,7 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { withdrawFromAgent } from "@/lib/api";
+import { SignInButtons } from "@/components/auth/sign-in-buttons";
+import { createAgentAccount, withdrawFromAgent } from "@/lib/api";
+import { fundWithHashPack, isHederaAccount, isUserRejection } from "@/lib/hashpack";
+import { txUrl } from "@/lib/rail";
 import { toUnits } from "@/lib/format";
 import { useAgentWallet, useInfo } from "@/lib/hooks";
 import { fundAgentWallet, walletErrorMessage } from "@/lib/wallet";
@@ -26,12 +29,12 @@ const TONE = {
 /** The signed-in user's own agent wallet: where the Scout's money comes from. Signed out, runs use the shared demo wallet. */
 export function AgentWalletCard() {
   const symbol = useRail().asset.symbol;
-  const { address, loading, busy, signIn } = useAuth();
+  const { address, loading } = useAuth();
   const { data: info } = useInfo();
   const { data: agent, error, mutate } = useAgentWallet(Boolean(address));
   const [amount, setAmount] = useState("0.1");
   const [withdrawAmount, setWithdrawAmount] = useState("");
-  const [working, setWorking] = useState<"fund" | "withdraw" | null>(null);
+  const [working, setWorking] = useState<"fund" | "withdraw" | "create" | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -50,11 +53,7 @@ export function AgentWalletCard() {
               <SpendCapBar cap={info.spendCap} label="Shared demo wallet limit" />
             </div>
           ) : null}
-          {!loading ? (
-            <Button size="sm" onClick={signIn} disabled={busy}>
-              {busy ? "Check your wallet…" : "Connect wallet"}
-            </Button>
-          ) : null}
+          {!loading ? <SignInButtons /> : null}
         </CardContent>
       </Card>
     );
@@ -62,20 +61,50 @@ export function AgentWalletCard() {
 
   const balance = agent?.balance ? Number(agent.balance) : 0;
 
+  async function createAccount() {
+    setWorking("create");
+    setNotice(null);
+    try {
+      const r = await createAgentAccount();
+      await mutate();
+      setNotice({ tone: "ok", text: `Your agent wallet is Hedera account ${r.accountId}. Add some ${symbol} to it to start.`, href: r.explorer });
+    } catch (e) {
+      setNotice({ tone: "bad", text: e instanceof Error ? e.message : "Could not create the account." });
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  /** The mirror node shows a new balance a few seconds after the transfer reaches consensus. */
+  async function waitForBalance(before: number) {
+    for (let i = 0; i < 10; i++) {
+      const next = await mutate();
+      if (next?.balance && Number(next.balance) !== before) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+
   async function fund() {
-    if (!agent) return;
+    if (!agent?.accountId || !address) return;
     const units = toUnits(amount);
     if (!units || Number(units) === 0) return setNotice({ tone: "bad", text: `Enter an amount like 0.1 (${symbol}).` });
     setWorking("fund");
     setNotice(null);
     try {
-      await fundAgentWallet({ agent: agent.address, asset: agent.asset, units }, (hash) =>
-        setNotice({ tone: "info", text: "Sent. Waiting for the network to confirm…", href: `https://sepolia.basescan.org/tx/${hash}` }),
-      );
-      await mutate();
-      setNotice({ tone: "ok", text: `${amount} ${symbol} arrived in your agent wallet.` });
+      if (isHederaAccount(address)) {
+        setNotice({ tone: "info", text: "Approve the transfer in HashPack…" });
+        const id = await fundWithHashPack(address, units);
+        setNotice({ tone: "info", text: "Sent. Waiting for the network to confirm…", href: txUrl(id) });
+        await waitForBalance(balance);
+      } else {
+        await fundAgentWallet({ agent: agent.accountId, asset: agent.asset, units }, (hash) =>
+          setNotice({ tone: "info", text: "Sent. Waiting for the network to confirm…", href: `https://hashscan.io/${agent.network.split(":")[1] ?? "testnet"}/transaction/${hash}` }),
+        );
+        await mutate();
+      }
+      setNotice({ tone: "ok", text: `${amount} ${symbol} sent to your agent wallet.` });
     } catch (e) {
-      const msg = walletErrorMessage(e);
+      const msg = isUserRejection(e) ? null : walletErrorMessage(e);
       setNotice(msg ? { tone: "bad", text: msg } : null);
     } finally {
       setWorking(null);
@@ -92,7 +121,7 @@ export function AgentWalletCard() {
     try {
       const w = await withdrawFromAgent(units);
       await mutate();
-      setNotice({ tone: "ok", text: `${w.amount_usdc} ${symbol} is on its way back to your wallet.`, href: w.explorer });
+      setNotice({ tone: "ok", text: `${w.amount_usdc} ${symbol} is back in your wallet (${address}).`, href: w.explorer });
     } catch (e) {
       setNotice({ tone: "bad", text: e instanceof Error ? e.message : "Withdrawal failed." });
     } finally {
@@ -145,36 +174,55 @@ export function AgentWalletCard() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="fund-amount" className="text-xs text-muted-foreground">
-                  Add funds ({symbol})
-                </Label>
-                <Input id="fund-amount" inputMode="decimal" className="w-28 font-mono" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            {!agent.accountId ? (
+              <div className="flex flex-col items-start gap-2 rounded-lg border border-border px-3 py-3 text-sm">
+                <p className="text-muted-foreground">
+                  Your agent wallet needs its own Hedera account before it can hold {symbol} and pay. The server creates it once, for free, with the agent&apos;s key; you
+                  never handle that key.
+                </p>
+                {agent.canCreateAccount ? (
+                  <Button onClick={createAccount} disabled={working !== null}>
+                    {working === "create" ? "Creating on Hedera…" : "Create agent account"}
+                  </Button>
+                ) : (
+                  <p className="text-xs text-warn">This server cannot create accounts yet (no HEDERA_OPERATOR_ID / HEDERA_OPERATOR_KEY).</p>
+                )}
               </div>
-              <Button onClick={fund} disabled={working !== null}>
-                {working === "fund" ? "Confirm in your wallet…" : "Send from my wallet"}
-              </Button>
-            </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="fund-amount" className="text-xs text-muted-foreground">
+                      Add funds ({symbol})
+                    </Label>
+                    <Input id="fund-amount" inputMode="decimal" className="w-28 font-mono" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                  </div>
+                  <Button onClick={fund} disabled={working !== null}>
+                    {working === "fund" ? "Confirm in your wallet…" : isHederaAccount(address) ? "Send from HashPack" : "Send from my wallet"}
+                  </Button>
+                </div>
 
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="withdraw-amount" className="text-xs text-muted-foreground">
-                  Withdraw ({symbol})
-                </Label>
-                <Input id="withdraw-amount" inputMode="decimal" placeholder="0.05" className="w-28 font-mono" value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} />
-              </div>
-              <Button variant="outline" onClick={() => withdraw(false)} disabled={working !== null || balance === 0 || !withdrawAmount.trim()}>
-                {working === "withdraw" ? "Withdrawing…" : "Withdraw"}
-              </Button>
-              <Button variant="outline" onClick={() => withdraw(true)} disabled={working !== null || balance === 0}>
-                Withdraw all
-              </Button>
-            </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="withdraw-amount" className="text-xs text-muted-foreground">
+                      Withdraw ({symbol})
+                    </Label>
+                    <Input id="withdraw-amount" inputMode="decimal" placeholder="0.05" className="w-28 font-mono" value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} />
+                  </div>
+                  <Button variant="outline" onClick={() => withdraw(false)} disabled={working !== null || balance === 0 || !withdrawAmount.trim()}>
+                    {working === "withdraw" ? "Withdrawing…" : "Withdraw"}
+                  </Button>
+                  <Button variant="outline" onClick={() => withdraw(true)} disabled={working !== null || balance === 0}>
+                    Withdraw all
+                  </Button>
+                </div>
 
-            <p className="text-xs text-muted-foreground">
-              Adding funds is a normal {symbol} transfer from your browser wallet on Hedera. Withdrawing always goes back to the wallet you signed in with.
-            </p>
+                <p className="text-xs text-muted-foreground">
+                  Adding funds is a normal {symbol} transfer from {isHederaAccount(address) ? "your HashPack account, which you approve in HashPack" : "your browser wallet over Hedera's EVM relay"}. Withdrawing
+                  always goes back to the wallet you signed in with ({address}); the server pays the network fee.
+                </p>
+              </>
+            )}
 
             {notice ? (
               <p className={"rounded-lg border px-3 py-2 text-sm " + TONE[notice.tone]}>

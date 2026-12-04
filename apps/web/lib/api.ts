@@ -116,6 +116,9 @@ export const quoteChain = (form: Omit<ChainForm, "name" | "description">) => sen
 export const testChain = (form: Omit<ChainForm, "name" | "description"> & { input: Record<string, unknown> }) =>
   send<ChainTestResult>("POST", "/registry/mine/chains/test", form);
 
+/** Gives the signed-in user's agent wallet its own Hedera account (created once by the server's operator). */
+export const createAgentAccount = () => send<{ accountId: string; explorer: string }>("POST", "/agent/account", {});
+
 export const withdrawFromAgent = (amount: string) =>
   send<{ amount_usdc: string; tx_hash: string; explorer: string | null }>("POST", "/agent/withdraw", { amount });
 

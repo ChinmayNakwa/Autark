@@ -13,15 +13,18 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
  * is not the one named. The server rebuilds it from the nonce, so nothing in it can be bent by the client.
  */
 export function loginMessage(f: { address: string; nonce: string; issuedAt: string; uri: string }): string {
+  // A Hedera account id (0.0.x, signed in HashPack and other Hedera wallets) gets the same layout with the network
+  // named instead of an EVM chain id.
+  const hedera = /^0\.0\.\d+$/.test(f.address);
   return [
-    `${URL.canParse(f.uri) ? new URL(f.uri).host : f.uri} wants you to sign in with your Ethereum account:`,
+    `${URL.canParse(f.uri) ? new URL(f.uri).host : f.uri} wants you to sign in with your ${hedera ? "Hedera" : "Ethereum"} account:`,
     f.address,
     "",
     "Signing only proves you own this wallet. It does not move any funds.",
     "",
     `URI: ${f.uri}`,
     "Version: 1",
-    `Chain ID: ${config.signInChainId}`,
+    hedera ? `Network: hedera:${config.hedera.network}` : `Chain ID: ${config.signInChainId}`,
     `Nonce: ${f.nonce}`,
     `Issued At: ${f.issuedAt}`,
   ].join("\n");

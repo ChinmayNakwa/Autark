@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { z } from "zod";
-import { AgentWalletError, ensureAgentWallet, getAgentPayer, usdcBalance } from "../agents/wallet.js";
+import { AgentWalletError, agentAccountId, ensureAgentWallet, getAgentPayer, usdcBalance } from "../agents/wallet.js";
 import { canonical } from "../buyer/catalogue.js";
 import { buyFrom, Ctx, type PayFn, type RunState } from "../buyer/purchase.js";
 import { resolveRef } from "../buyer/refs.js";
@@ -630,21 +630,26 @@ export async function chainRoute(c: Context) {
 
 // ---- the Sell tab ---------------------------------------------------------------------------------------------------
 
-function agentWalletOf(wallet: string): string {
+function agentWalletOf(wallet: string, opts: { needAccount?: boolean } = {}): string {
   // Without SECRETS_KEY the agent wallet's key cannot be read, so the chain could never pay its steps.
   if (!secretsConfigured()) throw new ChainError("this server has no SECRETS_KEY, so agent wallets (which pay a chain's steps) cannot be used yet", 503);
+  let address: string;
   try {
-    return ensureAgentWallet(wallet);
+    address = ensureAgentWallet(wallet);
   } catch (err) {
     if (err instanceof AgentWalletError) throw new ChainError(err.message, err.status);
     throw err;
   }
+  // A listing is paid into a Hedera account, and the chain pays its steps from it: an EVM address alone can do neither.
+  if (opts.needAccount && !agentAccountId(wallet))
+    throw new ChainError("create your agent wallet's Hedera account first (Run page): a chain is paid into it and pays its steps from it", 409);
+  return address;
 }
 
 /** Creates or updates the signed-in wallet's chain. Earnings are paid into its agent wallet, which also pays the steps. */
 export async function saveChain(raw: unknown, wallet: string): Promise<Service> {
   const f = chainForm.parse(raw);
-  agentWalletOf(wallet);
+  agentWalletOf(wallet, { needAccount: true });
   const id = f.id ?? slug(f.name);
   const existing = getService(id);
   if (existing?.owner === walletOwner(wallet) && !isChainService(id))
@@ -665,7 +670,7 @@ export async function saveChain(raw: unknown, wallet: string): Promise<Service> 
         outputSchema: plan.outputSchema,
       },
       wallet,
-      { payTo: agentWalletOf(wallet) },
+      { payTo: agentWalletOf(wallet, { needAccount: true }) },
     );
     upsertChain({ serviceId: service.id, owner: wallet, steps: plan.steps, subBudget: BigInt(f.subBudget) });
     return service;

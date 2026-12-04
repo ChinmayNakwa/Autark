@@ -3,9 +3,10 @@
 import { Button } from "@/components/ui/button";
 import { short } from "@/lib/format";
 import { useAuth } from "./auth-provider";
+import { SignInButtons } from "./sign-in-buttons";
 
 export function WalletButton() {
-  const { address, loading, busy, error, signIn, signOut } = useAuth();
+  const { address, loading, busy, error, signOut } = useAuth();
 
   if (loading) return <Button variant="outline" size="sm" disabled>…</Button>;
 
@@ -29,9 +30,7 @@ export function WalletButton() {
           {error}
         </span>
       ) : null}
-      <Button size="sm" onClick={signIn} disabled={busy}>
-        {busy ? "Check your wallet…" : "Connect wallet"}
-      </Button>
+      <SignInButtons />
     </div>
   );
 }

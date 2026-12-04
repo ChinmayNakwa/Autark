@@ -5,16 +5,26 @@ import type { NextConfig } from "next";
 const API_URL = process.env.API_URL || "http://localhost:4021";
 const dev = process.env.NODE_ENV !== "production";
 
-// Everything loads from this site: fonts are self-hosted by next/font and the wallet talks to the browser extension,
-// not the network. Inline scripts stay allowed because Next injects them (nonces would force every page
+// Everything loads from this site: fonts are self-hosted by next/font. The one outside connection is WalletConnect's
+// relay (and its verify service), which carries HashPack sign-in and funding requests; MetaMask talks to its extension.
+// Inline scripts stay allowed because Next injects them (nonces would force every page
 // to render dynamically); the dev server also needs eval and its hot-reload socket.
+const WALLETCONNECT = [
+  "wss://relay.walletconnect.org",
+  "wss://relay.walletconnect.com",
+  "https://relay.walletconnect.org",
+  "https://verify.walletconnect.org",
+  "https://verify.walletconnect.com",
+];
+
 const CSP = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self'${dev ? " ws: wss:" : ""}`,
+  `connect-src 'self' ${WALLETCONNECT.join(" ")}${dev ? " ws: wss:" : ""}`,
+  "frame-src https://verify.walletconnect.org https://verify.walletconnect.com",
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",

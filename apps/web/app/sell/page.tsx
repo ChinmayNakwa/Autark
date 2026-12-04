@@ -4,6 +4,7 @@ import { useState } from "react";
 import useSWR from "swr";
 import { BotIcon, LinkIcon, PlugIcon, ServerIcon } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { SignInButtons } from "@/components/auth/sign-in-buttons";
 import { PageIntro } from "@/components/page-intro";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,7 +28,7 @@ const TEMPLATES: { id: Template; title: string; text: string; icon: typeof PlugI
 const verdict = (s: Service) => (s.verification === "verified" ? "402 matches" : s.verification === "mismatch" ? "402 does NOT match" : "endpoint could not be checked");
 
 export default function SellPage() {
-  const { address, loading, busy, signIn, error } = useAuth();
+  const { address, loading, error } = useAuth();
   const { data, mutate } = useSWR<{ address: string; services: Service[]; agents?: Record<string, AgentInfo>; chains?: Record<string, ChainInfo>; mcp?: Record<string, McpInfo> }>(address ? "/registry/mine" : null, fetcher);
   const [template, setTemplate] = useState<Template>("endpoint");
   const [editing, setEditing] = useState<Service | null>(null);
@@ -72,11 +73,7 @@ export default function SellPage() {
             <p className="text-sm text-muted-foreground">
               {loading ? "Checking your session…" : "Sign in with your wallet to list a seller. Only your wallet can edit or delete what you list, and earnings go to it."}
             </p>
-            {!loading ? (
-              <Button onClick={signIn} disabled={busy}>
-                {busy ? "Check your wallet…" : "Connect wallet"}
-              </Button>
-            ) : null}
+            {!loading ? <SignInButtons size="default" /> : null}
             {error ? <p className="text-sm text-bad">{error}</p> : null}
           </CardContent>
         </Card>

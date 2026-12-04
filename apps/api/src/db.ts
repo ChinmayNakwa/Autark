@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   agent_address TEXT,
   agent_key_enc TEXT,
+  agent_account_id TEXT,
   llm_host TEXT,
   llm_model TEXT,
   llm_key_enc TEXT
@@ -194,6 +195,11 @@ if (!userColumns.includes("llm_key_enc")) {
     ALTER TABLE users ADD COLUMN llm_model TEXT;
     ALTER TABLE users ADD COLUMN llm_key_enc TEXT;
   `);
+}
+
+// Migrate users created before agent wallets had their own Hedera account.
+if (!(db.prepare("PRAGMA table_info(users)").all() as { name: string }[]).some((c) => c.name === "agent_account_id")) {
+  db.exec("ALTER TABLE users ADD COLUMN agent_account_id TEXT");
 }
 
 // Migrate withdrawals made before their authorisation was kept (needed to settle an "unknown" one from the chain).

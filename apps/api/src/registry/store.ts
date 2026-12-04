@@ -259,6 +259,7 @@ export function computeReputation(
 const SELF_PAID = `lower(buyer) NOT IN (
   SELECT substr(owner, 8) FROM services WHERE id = @id AND owner LIKE 'wallet:%'
   UNION SELECT lower(u.agent_address) FROM services s JOIN users u ON s.owner = 'wallet:' || u.address WHERE s.id = @id AND u.agent_address IS NOT NULL
+  UNION SELECT lower(u.agent_account_id) FROM services s JOIN users u ON s.owner = 'wallet:' || u.address WHERE s.id = @id AND u.agent_account_id IS NOT NULL
 )`;
 
 export function reputationFor(serviceId: string): Reputation {

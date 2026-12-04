@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { resolvePlannerLlm } from "../agents/llm.js";
-import { AgentWalletError, getAgentPayer, usdcBalance } from "../agents/wallet.js";
+import { AgentWalletError, agentAccountId, getAgentPayer, usdcBalance } from "../agents/wallet.js";
 import { currentUser } from "../auth/routes.js";
 import { ASSET_SYMBOL, config, fromUnits, toUnits } from "../config.js";
 import { HostedError } from "../hosted/agents.js";
@@ -34,6 +34,8 @@ buyer.post("/run", async (c) => {
       llm = await resolvePlannerLlm(user);
       payer = getAgentPayer(user);
       if (!dryRun) {
+        if (!agentAccountId(user))
+          return c.json({ error: "Your agent wallet has no Hedera account yet. Create it on the Run page, fund it, then run again (or try a dry run)." }, 400);
         const held = await usdcBalance(payer.address);
         if (held < toUnits(budget)) {
           return c.json(

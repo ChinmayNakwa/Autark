@@ -443,10 +443,15 @@ export interface AgentInfo {
 
 export interface AgentWalletInfo {
   user: string;
+  /** The agent's Hedera account once it has one, before that the EVM address of its key. */
   address: string;
+  /** The agent's own Hedera account (0.0.x), or null until it is created. */
+  accountId: string | null;
+  /** True when the server can create the account now (it has an operator account). */
+  canCreateAccount: boolean;
   network: string;
   asset: string;
-  /** USDC smallest units; null when the chain could not be read. */
+  /** Payment-asset smallest units (tinybars for HBAR); null when the chain could not be read. */
   balance: string | null;
   balanceUsdc: string | null;
   balanceError: string | null;

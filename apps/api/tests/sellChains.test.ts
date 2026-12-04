@@ -34,7 +34,7 @@ vi.mock("../src/agents/wallet.js", async (importOriginal) => ({ ...(await import
 const { auth } = await import("../src/auth/routes.js");
 const { registry } = await import("../src/registry/routes.js");
 const { buildSellers, sellerDefs } = await import("../src/sellers/index.js");
-const { ensureAgentWallet } = await import("../src/agents/wallet.js");
+const { createAgentAccount, ensureAgentWallet } = await import("../src/agents/wallet.js");
 const { clearStepCache, fit, hasActiveChain, kindOf, planChain, runChain, ChainError, MAX_CONCURRENT, MAX_STRIKES } = await import("../src/chains/chains.js");
 const { addChainRun, chainStats, getChain, upsertChain } = await import("../src/chains/store.js");
 const { addSale, getService, setVerification, upsertService } = await import("../src/registry/store.js");
@@ -639,6 +639,9 @@ describe("agent chain: Sell tab and paid route", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((async (input: any, init: any = {}) => server.request(new URL(String(input)).pathname, init)) as any);
     aliceCookie = await loginCookie(alice);
     bobCookie = await loginCookie(bob);
+    // Chains are paid into the owner's agent account; the operator's account creation is faked.
+    let next = 9100;
+    for (const w of [alice, bob]) await createAgentAccount(w.address, { create: async () => `0.0.${next++}` });
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -664,6 +667,14 @@ describe("agent chain: Sell tab and paid route", () => {
     const all = (await (await send("GET", "/services")).json()) as any;
     expect(all.services.find((s: any) => s.id === "tokyo-brief").chain).toEqual({ hires: ["city-info", "fx-rates", "hindi-summary"] });
     expect(all.services.find((s: any) => s.id === "city-info").chain).toBeNull();
+  });
+
+  it("a wallet whose agent wallet has no Hedera account yet cannot list a chain (nothing could pay it)", async () => {
+    db.prepare("UPDATE users SET agent_account_id = NULL WHERE address = ?").run(bob.address.toLowerCase());
+    const res = await send("POST", "/mine/chains", bobCookie, form());
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as any).error).toMatch(/Hedera account first/);
+    expect(getService("tokyo-brief")).toBeFalsy();
   });
 
   it("tags every listing in the registry as a chain, an AI agent or a data API", async () => {

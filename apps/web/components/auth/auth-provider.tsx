@@ -3,15 +3,22 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/api";
+import { disconnectHashPack, isUserRejection, signInWithHashPack } from "@/lib/hashpack";
 import { signInWithWallet, signOut as apiSignOut, walletErrorMessage } from "@/lib/wallet";
 
+/** HashPack (a Hedera account, 0.0.x) or an EVM browser wallet such as MetaMask (0x...). */
+export type WalletKind = "hashpack" | "evm";
+
 interface AuthState {
-  /** Lower-case wallet address of the signed-in user, or null for a visitor. */
+  /** The signed-in user: a Hedera account id (0.0.x) or a lower-case 0x address; null for a visitor. */
   address: string | null;
   loading: boolean;
   busy: boolean;
   error: string | null;
-  signIn: () => Promise<void>;
+  /** WalletConnect pairing link to paste into HashPack when its browser extension is not installed. */
+  pairingUri: string | null;
+  /** Signs in with HashPack unless another wallet kind is asked for. */
+  signIn: (kind?: WalletKind) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -21,24 +28,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { data, isLoading, mutate } = useSWR<{ address: string | null }>("/auth/me", fetcher, { revalidateOnFocus: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pairingUri, setPairingUri] = useState<string | null>(null);
 
-  const signIn = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const address = await signInWithWallet();
-      await mutate({ address }, { revalidate: false });
-    } catch (err) {
-      setError(walletErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [mutate]);
+  const signIn = useCallback(
+    async (kind: WalletKind = "hashpack") => {
+      setBusy(true);
+      setError(null);
+      setPairingUri(null);
+      try {
+        const address = kind === "hashpack" ? await signInWithHashPack(setPairingUri) : await signInWithWallet();
+        await mutate({ address }, { revalidate: false });
+      } catch (err) {
+        setError(kind === "hashpack" ? (isUserRejection(err) ? null : err instanceof Error ? err.message : "sign-in failed") : walletErrorMessage(err));
+      } finally {
+        setBusy(false);
+        setPairingUri(null);
+      }
+    },
+    [mutate],
+  );
 
   const signOut = useCallback(async () => {
     setBusy(true);
     try {
       await apiSignOut();
+      await disconnectHashPack();
       await mutate({ address: null }, { revalidate: false });
     } finally {
       setBusy(false);
@@ -46,8 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [mutate]);
 
   const value = useMemo<AuthState>(
-    () => ({ address: data?.address ?? null, loading: isLoading, busy, error, signIn, signOut }),
-    [data, isLoading, busy, error, signIn, signOut],
+    () => ({ address: data?.address ?? null, loading: isLoading, busy, error, pairingUri, signIn, signOut }),
+    [data, isLoading, busy, error, pairingUri, signIn, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { getAddress, isAddress, recoverMessageAddress } from "viem";
 import { config } from "../config.js";
 import { SESSION_COOKIE } from "../http/cors.js";
+import { accountKey, isHederaAccount, verifyHederaSignature } from "./hedera.js";
 import {
   consumeNonce,
   createNonce,
@@ -26,7 +27,9 @@ export const currentUser = (c: Context): string | null => sessionAddress(getCook
 /** Step 1 of signing in: the server makes the one-time code and the exact text the wallet must sign. */
 auth.get("/challenge", (c) => {
   const { address, uri } = c.req.query();
-  if (!address || !isAddress(address, { strict: false })) return c.json({ error: "address (0x...) is required" }, 400);
+  const hedera = Boolean(address && isHederaAccount(address));
+  if (!address || (!hedera && !isAddress(address, { strict: false })))
+    return c.json({ error: "address (a 0x... wallet or a 0.0.x Hedera account) is required" }, 400);
   let origin: string;
   try {
     const u = new URL(uri ?? "");
@@ -38,7 +41,7 @@ auth.get("/challenge", (c) => {
   if (!config.siteOrigins.includes(origin)) return c.json({ error: `sign-in only works from this site (${config.siteOrigins.join(", ")})` }, 400);
   try {
     const nonce = createNonce();
-    return c.json({ nonce, message: loginMessage({ address: getAddress(address), nonce, issuedAt: new Date().toISOString(), uri: origin }) });
+    return c.json({ nonce, message: loginMessage({ address: hedera ? address : getAddress(address), nonce, issuedAt: new Date().toISOString(), uri: origin }) });
   } catch (err: any) {
     return c.json({ error: err.message }, 429);
   }
@@ -55,8 +58,8 @@ auth.get("/nonce", (c) => {
 
 auth.post("/login", bodyLimit({ maxSize: 4096, onError: (c) => c.json({ error: "request too large" }, 413) }), async (c) => {
   const body = await c.req.json().catch(() => null);
-  const { message, signature } = (body ?? {}) as { message?: unknown; signature?: unknown };
-  if (typeof message !== "string" || typeof signature !== "string") return c.json({ error: "message and signature (strings) are required" }, 400);
+  const { message, signature, signatureMap } = (body ?? {}) as { message?: unknown; signature?: unknown; signatureMap?: unknown };
+  if (typeof message !== "string") return c.json({ error: "message (string) is required" }, 400);
 
   const fields = parseLoginMessage(message);
   if (!fields || message !== loginMessage(fields)) return c.json({ error: "this is not an Autark sign-in message" }, 400);
@@ -69,12 +72,27 @@ auth.post("/login", bodyLimit({ maxSize: 4096, onError: (c) => c.json({ error: "
   if (!Number.isFinite(issued) || Math.abs(Date.now() - issued) > NONCE_TTL_MS) return c.json({ error: "sign-in message is too old, try again" }, 400);
 
   let signer: string;
-  try {
-    signer = await recoverMessageAddress({ message, signature: signature as `0x${string}` });
-  } catch {
-    return c.json({ error: "signature is not valid" }, 400);
+  if (isHederaAccount(fields.address)) {
+    // Hedera wallets (HashPack and others over WalletConnect) answer hedera_signMessage with a base64 SignatureMap.
+    if (typeof signatureMap !== "string") return c.json({ error: "signatureMap (base64 string) is required for a Hedera account" }, 400);
+    let key;
+    try {
+      key = await accountKey(fields.address);
+    } catch {
+      return c.json({ error: "could not look up the Hedera account, try again" }, 503);
+    }
+    if (!key) return c.json({ error: "this Hedera account was not found or is not controlled by a single key" }, 401);
+    if (!verifyHederaSignature(message, signatureMap, key)) return c.json({ error: "signature does not match the account's key" }, 401);
+    signer = fields.address;
+  } else {
+    if (typeof signature !== "string") return c.json({ error: "message and signature (strings) are required" }, 400);
+    try {
+      signer = await recoverMessageAddress({ message, signature: signature as `0x${string}` });
+    } catch {
+      return c.json({ error: "signature is not valid" }, 400);
+    }
+    if (signer.toLowerCase() !== fields.address.toLowerCase()) return c.json({ error: "signature does not match the address in the message" }, 401);
   }
-  if (signer.toLowerCase() !== fields.address.toLowerCase()) return c.json({ error: "signature does not match the address in the message" }, 401);
   if (!consumeNonce(fields.nonce)) return c.json({ error: "sign-in code expired or already used, try again" }, 401);
 
   const session = createSession(signer);
