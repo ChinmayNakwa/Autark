@@ -510,3 +510,39 @@ export interface SpendCapStatus {
   usedDisplay: string;
   remainingDisplay: string;
 }
+
+/** One name in the agent fleet on ENS (Sepolia), as the API's last sync read it. */
+export interface FleetMember {
+  name: string;
+  label: string;
+  serviceId: string | null;
+  serviceName: string | null;
+  description: string | null;
+  category: string | null;
+  payTo: string | null;
+  price: string | null;
+  asset: string | null;
+  network: string | null;
+  endpoint: string | null;
+  mcpEndpoint: string | null;
+  status: string | null;
+  acceptsAssets: string[];
+  problems: string[];
+  /** ENSIP-28: accounts the name lists on Hedera, each with whether its own signed consent verifies. */
+  ownedAccounts: { address: string; accountId: string | null; verified: boolean; expiresAt: number | null; reason?: string }[];
+  payeeConsented: boolean | null;
+  /** ENSIP-25: ERC-8004 registry entries, checked from the name and back from the registry. */
+  registrations: { agentRegistry: string; agentId: string; ensRecord: boolean; registryNamesThis: boolean | null; owner: string | null; verified: boolean }[];
+  listing: { payTo: string; price: string; verification: string; follows: boolean } | null;
+  sales: { calls: number; paid: string };
+}
+
+export interface FleetView {
+  enabled: boolean;
+  parent: string | null;
+  chain: { name: "sepolia"; chainId: number; resolver: string | null; universalResolver: string };
+  readAt: string | null;
+  lastSync: { at: string; error?: string; summary?: { names: number; updated: string[]; problems: { name: string; problems: string[] }[] } } | null;
+  members: FleetMember[];
+  refusals: { id: number; ts: string; serviceId: string | null; serviceName: string; reason: string }[];
+}

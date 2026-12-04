@@ -3,6 +3,7 @@ export type NavItem = { href: string; label: string };
 export const NAV_ITEMS: NavItem[] = [
   { href: "/desk", label: "Export Desk" },
   { href: "/marketplace", label: "Marketplace" },
+  { href: "/fleet", label: "Fleet" },
   { href: "/run", label: "Run task" },
   { href: "/sell", label: "Sell" },
   { href: "/ledger", label: "Ledger" },

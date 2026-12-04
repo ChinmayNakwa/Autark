@@ -14,6 +14,7 @@ import { registry } from "./registry/routes.js";
 import { activeSellerDefs, buildSellers, seedRegistry } from "./sellers/index.js";
 import { startSellerProcesses } from "./sellers/supervisor.js";
 import { startResolver } from "./x402/resolver.js";
+import { startEnsSync } from "./registry/ens.js";
 import { getResourceServer } from "./x402/resourceServer.js";
 
 // SELLER_PROCESSES=on: each seller runs as its own process and this server forwards /sellers/<id>/... to it.
@@ -37,6 +38,7 @@ app.route("/mcp", mcp);
 seedRegistry(active);
 markInterruptedRuns();
 startResolver();
+startEnsSync();
 startMcpChecks();
 
 serve({ fetch: app.fetch, port: config.port }, () => {

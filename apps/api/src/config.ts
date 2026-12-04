@@ -67,6 +67,19 @@ export const config = {
     operatorId: env("HEDERA_OPERATOR_ID"),
     operatorKey: env("HEDERA_OPERATOR_KEY"),
   },
+  /**
+   * The agent fleet on ENS (Sepolia, ENSv2). With a parent name and an RPC set, listings of fleet members follow their
+   * ENS records and every payment to one is checked against its record first. ENS_SYNC=0 turns it off.
+   */
+  ens: {
+    parent: env("ENS_PARENT_NAME"),
+    rpc: env("SEPOLIA_RPC"),
+    /** The fleet's resolver (written by scripts/ens-register.ts); shown on the fleet page, not needed to read. */
+    resolver: env("ENS_RESOLVER"),
+    get enabled() {
+      return Boolean(this.parent && this.rpc && env("ENS_SYNC", "1") !== "0");
+    },
+  },
   /** @deprecated EVM RPC used only by the old Base Sepolia payment code. */
   rpcUrl: env("EVM_RPC", env("BASE_SEPOLIA_RPC", "https://sepolia.base.org")),
   // The shared demo buyer: an ECDSA (secp256k1) key, hex. On Hedera the account id is needed too.

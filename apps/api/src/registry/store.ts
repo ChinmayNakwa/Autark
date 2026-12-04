@@ -66,6 +66,8 @@ export interface Service {
   verifiedAt: string | null;
   /** MCP tools only. A listing with this field is one tool on a seller's server, never a substitute for another listing. */
   access?: ToolAccess;
+  /** Fleet members only: the ENS name whose records this listing follows, and what was wrong with them at the last sync. */
+  ens?: { name: string; problems: string[] };
 }
 
 export interface Reputation {
@@ -99,9 +101,11 @@ const rowToService = (r: any): Service => ({
   verificationNote: r.verification_note,
   verifiedAt: r.verified_at,
   ...(r.tool_access ? { access: r.tool_access } : {}),
+  ...(r.ens_name ? { ens: { name: r.ens_name, problems: JSON.parse(r.ens_problems ?? "[]") } } : {}),
 });
 
-const SELECT_SERVICES = "SELECT services.*, mcp_sellers.access AS tool_access FROM services LEFT JOIN mcp_sellers ON mcp_sellers.service_id = services.id";
+const SELECT_SERVICES =
+  "SELECT services.*, mcp_sellers.access AS tool_access, ens_names.name AS ens_name, ens_names.problems AS ens_problems FROM services LEFT JOIN mcp_sellers ON mcp_sellers.service_id = services.id LEFT JOIN ens_names ON ens_names.service_id = services.id";
 
 /** Buyer agents never choose a tool whose server says it changes data. A buyer can still call it by name. */
 export const agentMayPick = (s: Service) => s.access !== "write";
@@ -202,6 +206,7 @@ export const deleteService = db.transaction((id: string) => {
   db.prepare("DELETE FROM mcp_sellers WHERE service_id = ?").run(id);
   db.prepare("DELETE FROM chain_sellers WHERE service_id = ?").run(id);
   db.prepare("DELETE FROM chain_runs WHERE service_id = ?").run(id);
+  db.prepare("DELETE FROM ens_names WHERE service_id = ?").run(id);
   return db.prepare("DELETE FROM services WHERE id = ?").run(id).changes > 0;
 });
 

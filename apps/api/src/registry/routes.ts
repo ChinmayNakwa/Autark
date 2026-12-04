@@ -20,10 +20,15 @@ import { groupServices } from "../buyer/catalogue.js";
 import { stakeOf } from "../stake/index.js";
 import { credibilityCached, credibilityFor, ProofError, proofMessage, submitPayToProof } from "./credibility.js";
 import { CATEGORIES, deleteOwnedService, deleteService, explainRank, getService, listByOwner, listLedger, listSales, recentCalls, RegistryError, registerExternal, registerForWallet, reputationFor, searchServices, slug } from "./store.js";
+import { ensStatus, fleetView } from "./ens.js";
 
 export const registry = new Hono();
 
 const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+/** The ENS agent fleet: which listings follow which name, and what was wrong at the last sync. */
+registry.get("/ens", (c) => c.json(ensStatus()));
+registry.get("/ens/fleet", (c) => c.json(fleetView()));
 
 registry.get("/services", (c) => {
   const { category, maxPrice, sort } = c.req.query();

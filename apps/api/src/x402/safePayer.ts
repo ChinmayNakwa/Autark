@@ -9,6 +9,7 @@ import {
 } from "@autark/rail-hedera";
 import type { SpendCap } from "@autark/core";
 import { ASSET, ASSET_DECIMALS, EXPLORER_TX, NETWORK, config } from "../config.js";
+import { ensRefusal } from "../registry/ens.js";
 import { addLedger, type Service } from "../registry/store.js";
 import { spendCap as sharedCap } from "./spendCap.js";
 
@@ -103,13 +104,12 @@ export class SafePayer {
     throw new Error("SafePayer.signWithdrawal: Hedera agent withdraw uses cryptoTransfer; EIP-3009 path is not used");
   }
 
-  call(
+  async call(
     service: Service,
     input: Record<string, unknown>,
     ctx: { budget: import("@autark/core").BudgetLedger; runId?: string; timeoutMs?: number; onPhase?: OnCallPhase },
   ): Promise<CallResult> {
-    if (!this.inner) {
-      const reason = "this agent wallet has no Hedera account yet, so it cannot pay; nothing was signed";
+    const refuse = (reason: string): CallResult => {
       const saved = addLedger({
         runId: ctx.runId ?? null,
         buyer: this.address,
@@ -123,8 +123,12 @@ export class SafePayer {
         reason,
         latencyMs: 0,
       });
-      return Promise.resolve({ status: "refused", ok: false, paid: 0n, reason, latencyMs: 0, ledgerId: saved.id });
-    }
+      return { status: "refused", ok: false, paid: 0n, reason, latencyMs: 0, ledgerId: saved.id };
+    };
+    if (!this.inner) return refuse("this agent wallet has no Hedera account yet, so it cannot pay; nothing was signed");
+    // A fleet member is paid only as its ENS name says: a payee that differs from the name's record is refused unsigned.
+    const ensProblem = await ensRefusal(service);
+    if (ensProblem) return refuse(ensProblem);
     const paid: PaidService = {
       id: service.id,
       name: service.name,

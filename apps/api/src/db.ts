@@ -160,6 +160,17 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL
 );
 
+-- Listings that belong to the ENS agent fleet: what the name's records said at the last sync.
+CREATE TABLE IF NOT EXISTS ens_names (
+  service_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  pay_to TEXT,
+  price TEXT,
+  endpoint TEXT,
+  problems TEXT NOT NULL DEFAULT '[]',
+  checked_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS users (
   address TEXT PRIMARY KEY,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),

@@ -4,6 +4,7 @@ import type {
   AgentWalletInfo,
   AttackSummary,
   CompareResponse,
+  FleetView,
   Info,
   QueueStatus,
   StakeOverview,
@@ -64,4 +65,9 @@ export function useQueue(active = true) {
 /** The signed-in user's agent wallet (address, balance, spend cap). Pass false while signed out. */
 export function useAgentWallet(enabled: boolean) {
   return useSWR<AgentWalletInfo>(enabled ? "/agent" : null, fetcher, { refreshInterval: 8000 });
+}
+
+/** The agent fleet on ENS: each name's records, the listing it drives, and what the ENS check refused. */
+export function useFleet() {
+  return useSWR<FleetView>("/registry/ens/fleet", fetcher, { refreshInterval: 10000 });
 }

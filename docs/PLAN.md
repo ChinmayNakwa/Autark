@@ -8,6 +8,7 @@ Everything we've concluded so far, in one place. Details live in the linked file
 | [THEME.md](./THEME.md) | Nouva-style dark theme tokens and component mapping |
 | [PLAN_OUR_SIDE.md](./PLAN_OUR_SIDE.md) | Chinmay's side in detail: ENS, Bloxchain, CFO |
 | [HANDOFF_MANASI.md](./HANDOFF_MANASI.md) | Manasi's handoff: today's port tasks + tomorrow's Hedera prize work |
+| [HANDOFF_MANASI_2.md](./HANDOFF_MANASI_2.md) | After PR #1: review fixes in her code, agent accounts, the ENS fleet and what it means for sellers |
 | [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md) | Earlier repo-setup draft (its porting table is superseded by ENGINEERING_PLAN.md) |
 
 ---

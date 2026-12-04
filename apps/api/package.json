@@ -12,11 +12,14 @@
     "serve": "tsx src/server.ts",
     "task": "tsx scripts/run-task.ts",
     "mcp:demo": "tsx scripts/mcp-demo.ts",
-    "dev:seller": "tsx scripts/dev/sell-test-seller.ts"
+    "dev:seller": "tsx scripts/dev/sell-test-seller.ts",
+    "ens:key": "tsx scripts/ens-key.ts",
+    "ens:register": "tsx scripts/ens-register.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.96",
     "@autark/core": "*",
+    "@autark/ens": "*",
     "@autark/rail-hedera": "*",
     "@hiero-ledger/proto": "^2.32.0",
     "@hiero-ledger/sdk": "^2.90.1",
