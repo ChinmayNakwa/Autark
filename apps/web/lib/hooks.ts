@@ -10,6 +10,7 @@ import type {
   StakeOverview,
   LedgerResponse,
   Run,
+  DeskBooks,
   SalesResponse,
   ServicesResponse,
 } from "./types";
@@ -34,6 +35,13 @@ export function useLedger(runId?: string) {
 
 export function useSales() {
   return useSWR<SalesResponse>("/registry/sales", fetcher, {
+    refreshInterval: 4000,
+  });
+}
+
+/** Export Desk firm books: P&L, runway, solvency status, HCS events. */
+export function useDeskBooks() {
+  return useSWR<DeskBooks>("/registry/desk/books", fetcher, {
     refreshInterval: 4000,
   });
 }

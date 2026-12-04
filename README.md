@@ -56,7 +56,8 @@ npm run dev:api                    # API on http://localhost:4021
 | App factory, `/api/info` | New |
 | x402 payments (paid routes, safe buyer, replay guard, chain lookups) | Being rebuilt for Hedera |
 | Registry, sellers, Scout, MCP, sign-in, agent accounts, Sell tab, web UI | Being ported |
-| ENS, Bloxchain, HCS ledger, solvency rules, Export Desk, CFO agent | New (coming) |
+| ENS fleet, Bloxchain, CFO agent | Chinmay (in progress) |
+| Export Desk solvency + HCS books + Firm page (`/desk`) | Manasi (`feat/most-profitable-desk`) |
 
 ## License
 

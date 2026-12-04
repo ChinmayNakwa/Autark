@@ -5,7 +5,7 @@ import { sellerDefs } from "../src/sellers/index.js";
 import { service } from "./helpers.js";
 
 const all = sellerDefs().map((d) => ({
-  ...service({ id: d.id, name: d.name, category: d.category, price: d.listedPrice.toString(), inputSchema: d.inputSchema, outputSchema: d.outputSchema }),
+  ...service({ id: d.id, name: d.name, category: d.category, price: (typeof d.listedPrice === "function" ? d.listedPrice() : d.listedPrice).toString(), inputSchema: d.inputSchema, outputSchema: d.outputSchema }),
   reputation: { attempts: 0, successes: 0, successRate: 0, medianLatencyMs: null, score: 1, isNew: true },
 }));
 const env = (store: Record<string, unknown> = {}, callsLeft = 40): ValidationEnv => ({

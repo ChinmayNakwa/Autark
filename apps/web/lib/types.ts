@@ -350,6 +350,64 @@ export interface SalesResponse {
   sales: Sale[];
 }
 
+/** /registry/desk/books — Export Desk firm P&L + solvency + HCS feed. */
+export interface DeskBooks {
+  agent: string;
+  serviceId: string;
+  accountId: string;
+  asset: string;
+  assetSymbol: string;
+  status: string;
+  priceUnits: string;
+  priceDisplay: string;
+  priceBps: number;
+  balanceUnits: string;
+  balanceDisplay: string;
+  runwayHours: number;
+  revenueUnits: string;
+  revenueDisplay: string;
+  cogsUnits: string;
+  cogsDisplay: string;
+  marginUnits: string;
+  marginDisplay: string;
+  marginPct: number;
+  jobsSold: number;
+  supplierPays: number;
+  note: string;
+  hcsTopic: string | null;
+  hcsExplorer: string | null;
+  explorerTxPrefix: string;
+  events: {
+    id: number;
+    ts: string;
+    kind: string;
+    payload: unknown;
+    hcs_tx_id: string | null;
+    sequence_number: number | null;
+    explorer: string | null;
+  }[];
+  revenue: {
+    id: number;
+    ts: string;
+    payer: string;
+    amount: string;
+    amountDisplay: string;
+    tx_hash: string | null;
+    explorer: string | null;
+    status: string;
+  }[];
+  cogs: {
+    id: number;
+    ts: string;
+    seller: string;
+    amount: string;
+    amountDisplay: string;
+    tx_hash: string | null;
+    explorer: string | null;
+    status: string;
+  }[];
+}
+
 export type AttackKind = "overcharge" | "wrong_payto" | "bad_terms" | "unsafe_endpoint" | "junk_output" | "prompt_injection" | "replay";
 
 /** /registry/attacks: every attack the buyer stopped, by kind. */
@@ -445,6 +503,8 @@ export interface AgentWalletInfo {
   user: string;
   /** The agent's Hedera account once it has one, before that the EVM address of its key. */
   address: string;
+  /** Always the agent key's 0x alias; MetaMask funding must send here (not the long-zero of accountId). */
+  evmAddress?: string;
   /** The agent's own Hedera account (0.0.x), or null until it is created. */
   accountId: string | null;
   /** True when the server can create the account now (it has an operator account). */

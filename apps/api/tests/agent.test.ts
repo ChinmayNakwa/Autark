@@ -16,7 +16,7 @@ beforeAll(() => {
       category: d.category,
       endpoint: `http://seller.test/${d.id}`,
       method: d.method,
-      price: d.listedPrice.toString(),
+      price: (typeof d.listedPrice === "function" ? d.listedPrice() : d.listedPrice).toString(),
       network: NETWORK,
       asset: USDC_ADDRESS,
       payTo: SELLER,

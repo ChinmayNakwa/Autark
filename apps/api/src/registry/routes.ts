@@ -21,6 +21,7 @@ import { stakeOf } from "../stake/index.js";
 import { credibilityCached, credibilityFor, ProofError, proofMessage, submitPayToProof } from "./credibility.js";
 import { CATEGORIES, deleteOwnedService, deleteService, explainRank, getService, listByOwner, listLedger, listSales, recentCalls, RegistryError, registerExternal, registerForWallet, reputationFor, searchServices, slug } from "./store.js";
 import { ensStatus, fleetView } from "./ens.js";
+import { deskRoutes } from "../desk/routes.js";
 
 export const registry = new Hono();
 
@@ -29,6 +30,9 @@ const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeE
 /** The ENS agent fleet: which listings follow which name, and what was wrong at the last sync. */
 registry.get("/ens", (c) => c.json(ensStatus()));
 registry.get("/ens/fleet", (c) => c.json(fleetView()));
+
+/** Export Desk firm books (Most Profitable): P&L, runway, HCS events. */
+registry.route("/desk", deskRoutes);
 
 registry.get("/services", (c) => {
   const { category, maxPrice, sort } = c.req.query();

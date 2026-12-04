@@ -134,6 +134,13 @@ export const config = {
   // The agent-chain seller pays the sellers it hires from this account (testnet only).
   travelBriefKey: env("TRAVEL_BRIEF_KEY") as `0x${string}` | "",
   travelBriefAccountId: env("TRAVEL_BRIEF_ACCOUNT_ID"),
+  /**
+   * Hedera Consensus Service topic for Export Desk ledger + status events (Most Profitable books).
+   * Unset = events stay in SQLite only. Create one with `npx tsx scripts/hcs-topic.ts` from apps/api.
+   */
+  hcs: {
+    ledgerTopic: env("HCS_LEDGER_TOPIC"),
+  },
 };
 
 // A function declaration (not a const) so `config` above can use it while the module is still evaluating.

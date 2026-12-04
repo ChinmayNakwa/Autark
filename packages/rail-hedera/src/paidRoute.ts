@@ -24,7 +24,8 @@ export class ServiceError extends Error {
 export interface PaidRouteOptions<I, O> {
   seller: string;
   description: string;
-  price: bigint;
+  /** Fixed price, or a getter so solvency can reprice without remounting the route. */
+  price: bigint | (() => bigint);
   payTo: string;
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
@@ -90,12 +91,13 @@ export function paidRoute<I = unknown, O = unknown>(opts: PaidRouteOptions<I, O>
     const inputCheck = validateInput(opts.inputSchema, input);
     if (!inputCheck.ok) return c.json({ error: `invalid input: ${inputCheck.error}` }, 400);
 
+    const price = typeof opts.price === "function" ? opts.price() : opts.price;
     const server = await (opts.resourceServer ?? getResourceServer)({ network: network as "hedera:testnet", asset });
     const requirements = await server.buildPaymentRequirements({
       scheme: "exact",
       network: network as `${string}:${string}`,
       payTo: opts.payTo,
-      price: { amount: opts.price.toString(), asset },
+      price: { amount: price.toString(), asset },
       maxTimeoutSeconds: 120,
     });
     const resource = { url: resourceUrl, description: opts.description, mimeType: "application/json" };

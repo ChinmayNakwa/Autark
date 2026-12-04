@@ -1,0 +1,227 @@
+import type { AgentStatus } from "@autark/core";
+import { ASSET, ASSET_SYMBOL, fromUnits } from "../config.js";
+import { db } from "../db.js";
+
+/** Listed tinybars for one Export Desk quote-pack before solvency markup. */
+export const DESK_BASE_PRICE = 20_000n;
+/** Max the desk may spend hiring suppliers for one job (city + fx + hindi). */
+export const DESK_SUB_BUDGET = 15_000n;
+/** Fallback typical COGS (city 2000 + fx 1000) when no live listings. */
+export const DESK_TYPICAL_COGS = 3_000n;
+
+/** Assumed jobs completed per hour when turning float into runway hours. */
+export const JOBS_PER_HOUR = 1;
+/** Raise price 20% when runway drops below this. */
+export const RUNWAY_REPRICE_HOURS = 6;
+/** Pause the desk when runway drops below this. */
+export const RUNWAY_PAUSE_HOURS = 1;
+
+export interface DeskState {
+  status: AgentStatus;
+  /** Multiplier applied to DESK_BASE_PRICE (100 = 1.0x, 120 = 1.2x). */
+  priceBps: number;
+  updatedAt: string;
+  note: string;
+}
+
+const DEFAULT_STATE: DeskState = {
+  status: "active",
+  priceBps: 100,
+  updatedAt: new Date(0).toISOString(),
+  note: "",
+};
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS desk_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  status TEXT NOT NULL DEFAULT 'active',
+  price_bps INTEGER NOT NULL DEFAULT 100,
+  updated_at TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+`);
+
+const readRow = db.prepare("SELECT status, price_bps, updated_at, note FROM desk_state WHERE id = 1");
+const writeRow = db.prepare(
+  `INSERT INTO desk_state (id, status, price_bps, updated_at, note) VALUES (1, @status, @priceBps, @updatedAt, @note)
+   ON CONFLICT(id) DO UPDATE SET status = excluded.status, price_bps = excluded.price_bps, updated_at = excluded.updated_at, note = excluded.note`,
+);
+
+export function getDeskState(): DeskState {
+  const row = readRow.get() as { status: AgentStatus; price_bps: number; updated_at: string; note: string } | undefined;
+  if (!row) return { ...DEFAULT_STATE };
+  return { status: row.status, priceBps: row.price_bps, updatedAt: row.updated_at, note: row.note };
+}
+
+export function setDeskState(partial: Partial<DeskState> & { note?: string }): DeskState {
+  const cur = getDeskState();
+  const next: DeskState = {
+    status: partial.status ?? cur.status,
+    priceBps: partial.priceBps ?? cur.priceBps,
+    updatedAt: new Date().toISOString(),
+    note: partial.note ?? cur.note,
+  };
+  writeRow.run({ status: next.status, priceBps: next.priceBps, updatedAt: next.updatedAt, note: next.note });
+  return next;
+}
+
+/** Current charge for one desk job (base × priceBps / 100). */
+export function deskPrice(): bigint {
+  const { priceBps } = getDeskState();
+  return (DESK_BASE_PRICE * BigInt(priceBps)) / 100n;
+}
+
+/**
+ * Hours of float left if the desk keeps selling at JOBS_PER_HOUR.
+ * runwayHours = (balance / typicalCost) / JOBS_PER_HOUR
+ */
+export function runwayHours(balance: bigint, typicalCost: bigint): number {
+  if (typicalCost <= 0n) return Infinity;
+  const jobsLeft = Number(balance / typicalCost);
+  return jobsLeft / JOBS_PER_HOUR;
+}
+
+export interface SolvencyDecision {
+  ok: boolean;
+  reason?: string;
+  status: AgentStatus;
+  price: bigint;
+  expectedCost: bigint | null;
+  runwayHours: number;
+  balance: bigint;
+  marginUnits: bigint | null;
+}
+
+/**
+ * Gate before the desk accepts work: refuse when paused/insolvent, or when expected COGS ≥ price.
+ * Also applies reprice / pause rules from the current runway.
+ */
+export function evaluateSolvency(opts: {
+  balance: bigint;
+  /** Expected supplier spend for this job; null = cannot hire. */
+  expectedCost: bigint | null;
+  /** Cost of a typical (no-hindi) job for runway maths. */
+  typicalCost?: bigint;
+  /** When true, persist reprice/pause into desk_state. */
+  apply?: boolean;
+}): SolvencyDecision {
+  const state = getDeskState();
+  const typical = opts.typicalCost && opts.typicalCost > 0n ? opts.typicalCost : DESK_TYPICAL_COGS;
+  const runway = runwayHours(opts.balance, typical);
+  let status = state.status;
+  let priceBps = state.priceBps;
+  let note = state.note;
+
+  if (status === "active") {
+    if (runway < RUNWAY_PAUSE_HOURS) {
+      status = "paused";
+      note = `runway ${runway.toFixed(2)}h < ${RUNWAY_PAUSE_HOURS}h`;
+    } else if (runway < RUNWAY_REPRICE_HOURS && priceBps < 120) {
+      priceBps = 120;
+      note = `runway ${runway.toFixed(2)}h < ${RUNWAY_REPRICE_HOURS}h → +20% price`;
+    }
+  }
+
+  if (opts.apply && (status !== state.status || priceBps !== state.priceBps)) {
+    setDeskState({ status, priceBps, note });
+  }
+
+  const price = (DESK_BASE_PRICE * BigInt(priceBps)) / 100n;
+  const expectedCost = opts.expectedCost;
+  const marginUnits = expectedCost === null ? null : price - expectedCost;
+
+  if (status === "paused" || status === "insolvent") {
+    return {
+      ok: false,
+      reason: `desk is ${status}${note ? ` (${note})` : ""}`,
+      status,
+      price,
+      expectedCost,
+      runwayHours: runway,
+      balance: opts.balance,
+      marginUnits,
+    };
+  }
+
+  if (expectedCost === null) {
+    return {
+      ok: false,
+      reason: "no verified suppliers available for this quote-pack",
+      status,
+      price,
+      expectedCost,
+      runwayHours: runway,
+      balance: opts.balance,
+      marginUnits,
+    };
+  }
+
+  if (expectedCost >= price) {
+    return {
+      ok: false,
+      reason: `expected COGS ${fromUnits(expectedCost)} ${ASSET_SYMBOL} ≥ price ${fromUnits(price)} ${ASSET_SYMBOL}; refusing unprofitable job`,
+      status,
+      price,
+      expectedCost,
+      runwayHours: runway,
+      balance: opts.balance,
+      marginUnits,
+    };
+  }
+
+  if (opts.balance < expectedCost) {
+    return {
+      ok: false,
+      reason: `desk float ${fromUnits(opts.balance)} ${ASSET_SYMBOL} < expected COGS ${fromUnits(expectedCost)} ${ASSET_SYMBOL}`,
+      status,
+      price,
+      expectedCost,
+      runwayHours: runway,
+      balance: opts.balance,
+      marginUnits,
+    };
+  }
+
+  return {
+    ok: true,
+    status,
+    price,
+    expectedCost,
+    runwayHours: runway,
+    balance: opts.balance,
+    marginUnits,
+  };
+}
+
+/** Recompute status after a completed (or failed) job and optionally mark insolvent. */
+export function refreshAfterJob(balance: bigint, typicalCost: bigint = DESK_TYPICAL_COGS): DeskState {
+  const typical = typicalCost > 0n ? typicalCost : DESK_TYPICAL_COGS;
+  const runway = runwayHours(balance, typical);
+  const cur = getDeskState();
+
+  if (balance < typical) {
+    return setDeskState({ status: "insolvent", note: `balance ${fromUnits(balance)} < one job (${fromUnits(typical)} ${ASSET})` });
+  }
+  if (runway < RUNWAY_PAUSE_HOURS) {
+    return setDeskState({ status: "paused", note: `runway ${runway.toFixed(2)}h` });
+  }
+  if (runway < RUNWAY_REPRICE_HOURS) {
+    return setDeskState({
+      status: "active",
+      priceBps: Math.max(cur.priceBps, 120),
+      note: `runway ${runway.toFixed(2)}h → holding ${Math.max(cur.priceBps, 120)}bps price`,
+    });
+  }
+  if (cur.status !== "active") {
+    return setDeskState({ status: "active", note: `runway recovered to ${runway.toFixed(2)}h` });
+  }
+  return cur;
+}
+
+/** Human-readable why the desk listing is unavailable, or undefined when open. */
+export function deskPausedReason(): string | undefined {
+  const state = getDeskState();
+  if (state.status === "paused") return `paused${state.note ? `: ${state.note}` : ""}`;
+  if (state.status === "insolvent") return `insolvent${state.note ? `: ${state.note}` : ""}`;
+  return undefined;
+}

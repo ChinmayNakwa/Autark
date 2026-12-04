@@ -97,8 +97,15 @@ export function AgentWalletCard() {
         setNotice({ tone: "info", text: "Sent. Waiting for the network to confirm…", href: txUrl(id) });
         await waitForBalance(balance);
       } else {
-        await fundAgentWallet({ agent: agent.accountId, asset: agent.asset, units }, (hash) =>
-          setNotice({ tone: "info", text: "Sent. Waiting for the network to confirm…", href: `https://hashscan.io/${agent.network.split(":")[1] ?? "testnet"}/transaction/${hash}` }),
+        // Hashio rejects transfers to the long-zero form of 0.0.x; send to the agent key's EVM alias.
+        await fundAgentWallet(
+          { agent: agent.accountId, asset: agent.asset, units, evmAgent: agent.evmAddress || agent.address },
+          (hash) =>
+            setNotice({
+              tone: "info",
+              text: "Sent. Waiting for the network to confirm…",
+              href: `https://hashscan.io/${agent.network.split(":")[1] ?? "testnet"}/transaction/${hash}`,
+            }),
         );
         await mutate();
       }

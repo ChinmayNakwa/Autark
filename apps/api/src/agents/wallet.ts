@@ -42,6 +42,9 @@ function ensureAgentKey(user: string): string {
 /** The user's agent Hedera account (0.0.x), or null until it has been created. */
 export const agentAccountId = (user: string): string | null => userRow(user)?.agent_account_id ?? null;
 
+/** The agent's EVM key alias (0x…); MetaMask funding must use this, not the long-zero form of the 0.0.x id. */
+export const agentEvmAddress = (user: string): string => ensureAgentKey(user);
+
 /**
  * The address the rest of the app knows the agent wallet by: its Hedera account id once it has one (what it pays from,
  * is paid into, and is capped by), before that the EVM address of its key.

@@ -46,7 +46,7 @@ export function paidTools(): PaidTool[] {
       name: toolName(d.id),
       serviceId: d.id,
       description: d.description,
-      price: d.listedPrice,
+      price: typeof d.listedPrice === "function" ? d.listedPrice() : d.listedPrice,
       payTo: d.payTo,
       inputSchema: d.inputSchema,
       outputSchema: d.outputSchema,

@@ -10,6 +10,7 @@ import { scrapeCataloguePage } from "./books.js";
 import { forwardTo } from "./proxy.js";
 import { cityInfo, cityInput, cityOutput } from "./city.js";
 import { getRate } from "./fx.js";
+import { deskPrice } from "../desk/solvency.js";
 import { BRIEF_ID, briefDescription, briefInput, briefOutput, briefUnavailable, travelBrief } from "./brief.js";
 import { fxInput, fxOutput, summariseInput, summariseOutput } from "./schemas.js";
 import { analyseSentiment, sentimentInput, sentimentOutput } from "./sentiment.js";
@@ -76,8 +77,8 @@ interface SellerDef {
   category: Category;
   path: string;
   method: "GET" | "POST";
-  listedPrice: bigint;
-  askedPrice?: bigint;
+  listedPrice: bigint | (() => bigint);
+  askedPrice?: bigint | (() => bigint);
   payTo: string;
   payToIn402?: string;
   inputSchema: Record<string, unknown>;
@@ -231,7 +232,7 @@ export function sellerDefs(): SellerDef[] {
       category: "inference",
       path: "/brief",
       method: "POST",
-      listedPrice: 20000n,
+      listedPrice: () => deskPrice(),
       payTo: p.travelBrief,
       inputSchema: briefInput,
       outputSchema: briefOutput,
@@ -268,12 +269,15 @@ export function activeSellerDefs(): SellerDef[] {
   return out;
 }
 
+export const resolvePrice = (p: bigint | (() => bigint)) => (typeof p === "function" ? p() : p);
+
 /** The paid x402 route for one seller, mounted at /<id><path> on the given app. */
 export function mountSeller(app: Hono, def: SellerDef) {
+  const price = def.askedPrice ?? def.listedPrice;
   const handler = paidRoute({
     seller: def.id,
     description: def.description,
-    price: def.askedPrice ?? def.listedPrice,
+    price: typeof price === "function" ? price : price,
     payTo: def.payToIn402 ?? def.payTo,
     inputSchema: def.inputSchema,
     outputSchema: def.outputSchema,
@@ -317,7 +321,7 @@ export function seedRegistry(active: SellerDef[]) {
       category: def.category,
       endpoint: `${config.publicBaseUrl}/sellers/${def.id}${def.path}`,
       method: def.method,
-      price: def.listedPrice.toString(),
+      price: resolvePrice(def.listedPrice).toString(),
       network: NETWORK,
       asset: USDC_ADDRESS,
       payTo: def.payTo,

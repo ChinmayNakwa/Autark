@@ -4,7 +4,9 @@ import { usdcBalance } from "../agents/wallet.js";
 import { isChainService } from "../chains/store.js";
 import { canonical } from "../buyer/catalogue.js";
 import { buyFrom, Ctx, type BuyOutcome, type PayFn, type RunState } from "../buyer/purchase.js";
-import { ASSET_SYMBOL, config, fromUnits, toUnits } from "../config.js";
+import { ASSET_SYMBOL, config, fromUnits } from "../config.js";
+import { DESK_AGENT, publishLedger, publishStatus } from "../desk/hcs.js";
+import { DESK_SUB_BUDGET, evaluateSolvency, refreshAfterJob, runwayHours } from "../desk/solvency.js";
 import { searchServices, type Category, type ServiceWithReputation } from "../registry/store.js";
 import { BudgetLedger } from "../x402/budget.js";
 import { ServiceError } from "../x402/paidRoute.js";
@@ -14,8 +16,22 @@ import { cityInput, cityOutput } from "./city.js";
 import { fxInput, fxOutput, summariseInput, summariseOutput } from "./schemas.js";
 
 export const BRIEF_ID = "travel-brief";
-/** What one brief may spend on the sellers it hires: weather 0.002 + FX 0.001 + Hindi 0.010. The rest of the price is the seller's margin. */
-export const BRIEF_SUB_BUDGET = toUnits("0.013");
+/** What one brief may spend on the sellers it hires (city + fx + hindi). Margin is DESK_BASE_PRICE − this. */
+export const BRIEF_SUB_BUDGET = DESK_SUB_BUDGET;
+
+/** Fleet ENS names the desk prefers when hiring (handoff: find suppliers by name, not by id). */
+export const DESK_ENS_SUPPLIERS = {
+  weather: "city.autark.eth",
+  fx: "fx.autark.eth",
+  hindi: "hindi.autark.eth",
+} as const;
+
+/** Fallback listing ids when ENS sync is off. */
+const DESK_ID_SUPPLIERS = {
+  weather: "city-info",
+  fx: "fx-rates",
+  hindi: "hindi-summary",
+} as const;
 
 export const briefInput = {
   type: "object",
@@ -89,7 +105,43 @@ const POOLS: Record<"weather" | "fx" | "hindi", { category: Category; key: strin
 /** Ranked suppliers for one job: never this agent itself or another chain, and only listings whose real 402 matched what they advertise. */
 export function suppliers(all: ServiceWithReputation[], job: keyof typeof POOLS): ServiceWithReputation[] {
   const { category, key } = POOLS[job];
-  return all.filter((s) => s.id !== BRIEF_ID && !isChainService(s.id) && s.verification === "verified" && s.category === category && canonical([s.category, s.inputSchema, s.outputSchema]) === key);
+  const ranked = all.filter(
+    (s) =>
+      s.id !== BRIEF_ID &&
+      !isChainService(s.id) &&
+      s.verification === "verified" &&
+      s.category === category &&
+      canonical([s.category, s.inputSchema, s.outputSchema]) === key,
+  );
+  // Prefer the fleet member named for this specialty (ENS), then the built-in id, then reputation order as given.
+  const ensName = DESK_ENS_SUPPLIERS[job];
+  const preferred =
+    ranked.find((s) => s.ens?.name === ensName) ?? ranked.find((s) => s.id === DESK_ID_SUPPLIERS[job]);
+  if (!preferred) return ranked;
+  return [preferred, ...ranked.filter((s) => s.id !== preferred.id)];
+}
+
+/** Expected supplier spend for one job from the current (ENS-preferred) pool prices. */
+export function expectedCogs(all: ServiceWithReputation[], hindi: boolean): bigint | null {
+  const pick = (job: keyof typeof POOLS): bigint | null => {
+    const ranked = suppliers(all, job);
+    if (!ranked.length) return null;
+    try {
+      return BigInt(ranked[0]!.price);
+    } catch {
+      return null;
+    }
+  };
+  const weather = pick("weather");
+  const fx = pick("fx");
+  if (weather === null || fx === null) return null;
+  let cost = weather + fx;
+  if (hindi) {
+    const hi = pick("hindi");
+    if (hi === null) return null;
+    cost += hi;
+  }
+  return cost;
 }
 
 export interface BriefDeps {
@@ -104,7 +156,7 @@ export interface BriefDeps {
 
 let payer: SafePayer | undefined;
 
-/** Why the agent cannot run, or undefined when its wallet is set up. */
+/** Why the agent cannot be seeded, or undefined when its wallet is set up. Pause/insolvency is enforced in travelBrief (402), not here — the listing must stay up. */
 export function briefUnavailable(): string | undefined {
   if (!config.travelBriefKey) return "TRAVEL_BRIEF_KEY is not set (run npm run wallets:new)";
   if (!config.travelBriefAccountId) return "TRAVEL_BRIEF_ACCOUNT_ID is not set (run npm run accounts:new)";
@@ -157,6 +209,21 @@ export async function travelBrief(
   } catch (err: any) {
     throw new ServiceError(`cannot check the travel-brief wallet balance: ${err?.message ?? err}`, 503);
   }
+
+  const all = deps.services();
+  const expectedCost = expectedCogs(all, Boolean(input.hindi));
+  const typical = expectedCogs(all, false) ?? DESK_SUB_BUDGET;
+  const solvency = evaluateSolvency({ balance: held, expectedCost, typicalCost: typical, apply: true });
+  if (!solvency.ok) {
+    await publishStatus({
+      agent: DESK_AGENT,
+      status: solvency.status === "active" ? "paused" : solvency.status,
+      runwayHours: solvency.runwayHours,
+      balanceUnits: held.toString(),
+    }).catch(() => {});
+    throw new ServiceError(solvency.reason ?? "desk refused the job", solvency.status === "paused" || solvency.status === "insolvent" ? 402 : 503);
+  }
+
   if (held < subBudget) {
     throw new ServiceError(
       `travel-brief is out of float (${deps.address} holds ${fromUnits(held)} ${ASSET_SYMBOL}, needs ${fromUnits(subBudget)}); try again later`,
@@ -164,8 +231,9 @@ export async function travelBrief(
     );
   }
 
+  const jobId = `chain-${randomUUID().slice(0, 8)}`;
   const run = {
-    id: `chain-${randomUUID().slice(0, 8)}`,
+    id: jobId,
     task: `travel-brief for ${input.city}`,
     budget: subBudget.toString(),
     maxConcurrency: 1,
@@ -178,7 +246,6 @@ export async function travelBrief(
     startedAt: new Date().toISOString(),
   } as RunState;
   const ctx = new Ctx(run, new BudgetLedger(subBudget), 1, deps.pay);
-  const all = deps.services();
 
   const hire = async (job: keyof typeof POOLS, step: string, callInput: Record<string, unknown>): Promise<any> => {
     const ranked = suppliers(all, job);
@@ -211,6 +278,41 @@ export async function travelBrief(
 
   const paidRows = run.purchases.filter((p) => p.status === "paid" || p.status === "paid_output_rejected");
   const cost = paidRows.reduce((sum, p) => sum + BigInt(p.paid), 0n);
+
+  // Public books: revenue (buyer → desk) + each COGS hire, then a status snapshot.
+  await publishLedger({
+    agent: DESK_AGENT,
+    kind: "revenue",
+    amountUnits: solvency.price.toString(),
+    counterparty: "buyer",
+    txId: "",
+    jobId,
+  }).catch(() => {});
+  for (const p of paidRows) {
+    await publishLedger({
+      agent: DESK_AGENT,
+      kind: p.category === "inference" ? "inference" : "cogs",
+      amountUnits: p.paid,
+      counterparty: p.service,
+      txId: p.txHash ?? "",
+      jobId,
+    }).catch(() => {});
+  }
+
+  let balanceAfter = held;
+  try {
+    balanceAfter = await deps.balance();
+  } catch {
+    balanceAfter = held > cost ? held - cost : 0n;
+  }
+  const state = refreshAfterJob(balanceAfter, typical);
+  await publishStatus({
+    agent: DESK_AGENT,
+    status: state.status,
+    runwayHours: runwayHours(balanceAfter, typical),
+    balanceUnits: balanceAfter.toString(),
+  }).catch(() => {});
+
   return {
     city: String(city.city),
     country: String(city.country),

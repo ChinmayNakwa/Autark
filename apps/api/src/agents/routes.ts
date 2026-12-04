@@ -9,7 +9,7 @@ import { hasActiveChain } from "../chains/chains.js";
 import { HostedError } from "../hosted/agents.js";
 import { clearPlannerLlm, plannerLlmInfo, savePlannerLlm } from "./llm.js";
 import { capForWallet } from "../x402/spendCap.js";
-import { AgentWalletError, agentAccountId, createAgentAccount, ensureAgentWallet, listWithdrawals, usdcBalance, withdraw } from "./wallet.js";
+import { AgentWalletError, agentAccountId, agentEvmAddress, createAgentAccount, ensureAgentWallet, listWithdrawals, usdcBalance, withdraw } from "./wallet.js";
 
 const hashscan = (path: string) => `https://hashscan.io/${config.hedera.network}/${path}`;
 
@@ -32,6 +32,8 @@ agent.get("/", async (c) => {
     return c.json({
       user: me,
       address,
+      // EVM alias of the agent key — required for MetaMask → agent HBAR transfers (long-zero 0.0.x ids fail on Hashio).
+      evmAddress: agentEvmAddress(me),
       // null until the user creates it (POST /agent/account); until then the wallet cannot be funded or pay.
       accountId,
       canCreateAccount: !accountId && operatorConfigured(),

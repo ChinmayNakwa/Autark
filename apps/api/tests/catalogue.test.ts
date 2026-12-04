@@ -10,7 +10,7 @@ const fromDefs = () =>
       id: d.id,
       name: d.name,
       category: d.category,
-      price: d.listedPrice.toString(),
+      price: (typeof d.listedPrice === "function" ? d.listedPrice() : d.listedPrice).toString(),
       inputSchema: d.inputSchema,
       outputSchema: d.outputSchema,
       description: d.description,

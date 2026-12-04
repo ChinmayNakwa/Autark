@@ -69,12 +69,18 @@ export async function fundAgentWallet(opts: { agent: string; asset: string; unit
     await wallet.addChain({ chain });
     await wallet.switchChain({ id: chain.id });
   }
-  const to = evmAddress(opts.evmAgent ?? opts.agent);
+  // Prefer the ECDSA alias (0x…). Long-zero encodings of 0.0.x make Hashio eth_estimateGas fail with INVALID_ALIAS_KEY
+  // ("Network fee Unavailable" / "An internal error was received" in MetaMask).
+  const rawTo = opts.evmAgent && opts.evmAgent.startsWith("0x") ? opts.evmAgent : opts.agent;
+  if (rawTo.startsWith("0.0.")) {
+    throw new Error("agent EVM address missing; reload the page and try funding again");
+  }
+  const to = evmAddress(rawTo);
   // HBAR on the EVM relay has 18 decimals (weibars); tinybars (8) are what the server counts.
   const hash =
     opts.asset === "0.0.0"
-      ? await wallet.sendTransaction({ account, to, value: BigInt(opts.units) * 10n ** 10n })
-      : await wallet.writeContract({ account, address: evmAddress(opts.asset), abi: erc20Abi, functionName: "transfer", args: [to, BigInt(opts.units)] });
+      ? await wallet.sendTransaction({ account, to, value: BigInt(opts.units) * 10n ** 10n, gas: 100_000n })
+      : await wallet.writeContract({ account, address: evmAddress(opts.asset), abi: erc20Abi, functionName: "transfer", args: [to, BigInt(opts.units)], gas: 150_000n });
   onSent?.(hash);
   const publicClient = createPublicClient({ chain, transport: custom(window.ethereum) });
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
