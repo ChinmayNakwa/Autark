@@ -1,0 +1,24 @@
+{
+  "name": "@autark/rail-hedera",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@autark/core": "*",
+    "@x402/core": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.5"
+  }
+}
