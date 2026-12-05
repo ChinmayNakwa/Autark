@@ -1,5 +1,5 @@
-import { timingSafeEqual } from "node:crypto";
 import { type Context, Hono } from "hono";
+import { decidedBy, operatorConfigured, requireOperator } from "../auth/operator.js";
 import { config } from "../config.js";
 import { db } from "../db.js";
 import { listStatusWrites } from "../registry/watcher.js";
@@ -14,12 +14,6 @@ import { wardenView } from "../warden/view.js";
 
 export const governanceRoutes = new Hono();
 
-const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-function admin(c: Context): Response | null {
-  if (!config.adminToken) return c.json({ error: "ADMIN_TOKEN is not set" }, 503);
-  if (!safeEqual(c.req.header("x-admin-token") ?? "", config.adminToken)) return c.json({ error: "missing or wrong x-admin-token" }, 401);
-  return null;
-}
 const fail = (c: Context, err: any) =>
   c.json({ error: String(err?.message ?? err).slice(0, 300) }, err instanceof GovernanceError ? err.status : 502);
 
@@ -86,7 +80,7 @@ export function governanceView() {
   const f = config.fleet;
   return {
     enabled: governanceEnabled(),
-    adminConfigured: Boolean(config.adminToken),
+    operatorConfigured: operatorConfigured(),
     parent: config.ens.parent || null,
     settings: {
       sellerFloor: amount(f.sellerFloor),
@@ -108,7 +102,7 @@ export function governanceView() {
 governanceRoutes.get("/", (c) => c.json(governanceView()));
 
 governanceRoutes.post("/run", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
   try {
     return c.json(await governanceTick());
@@ -119,11 +113,11 @@ governanceRoutes.post("/run", async (c) => {
 
 const decider = async (c: Context) => {
   const body = (await c.req.json().catch(() => ({}))) as { by?: string };
-  return String(body.by ?? "governance page").slice(0, 40);
+  return decidedBy(c, body.by, "governance page");
 };
 
 governanceRoutes.post("/proposals/:id/approve", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
   try {
     return c.json(await approveProposal(Number(c.req.param("id")), await decider(c)));
@@ -133,7 +127,7 @@ governanceRoutes.post("/proposals/:id/approve", async (c) => {
 });
 
 governanceRoutes.post("/proposals/:id/cancel", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
   try {
     return c.json(cancelProposal(Number(c.req.param("id")), await decider(c)));
@@ -148,7 +142,7 @@ governanceRoutes.get("/warden", async (c) => c.json(await wardenView(c.req.query
 
 for (const decision of ["approve", "cancel"] as const) {
   governanceRoutes.post(`/warden/:txId/${decision}`, async (c) => {
-    const denied = admin(c);
+    const denied = requireOperator(c);
     if (denied) return denied;
     const txId = c.req.param("txId");
     if (!/^\d+$/.test(txId)) return c.json({ error: "txId must be a number" }, 400);

@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import {
   paidRoute as hederaPaidRoute,
   ServiceError,
@@ -57,6 +58,9 @@ export function paidRoute<I = unknown, O = unknown>(
     },
   });
 }
+
+/** What a paused seller answers to a paid request. The payment is never verified or settled. */
+export const pausedRefusal = (c: Context) => c.json({ error: "this seller is paused by its owner; nothing was charged" }, 503);
 
 /** @deprecated legacy name; Hedera uses replayKey. */
 export const nonceKey = replayKey;

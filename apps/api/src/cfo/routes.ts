@@ -1,5 +1,5 @@
-import { timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
+import { decidedBy, requireOperator } from "../auth/operator.js";
 import { config } from "../config.js";
 import { cfoAccount } from "./evm.js";
 import { approve, armDrill, CfoError, cfoConfigured, DRILLS, gather, propose, reject, tick, type DrillKind, type Picture } from "./engine.js";
@@ -11,12 +11,6 @@ export const cfoRoutes = new Hono();
 /** JSON with bigints as strings. */
 const safe = (v: unknown) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)));
 
-const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-function admin(c: Context): Response | null {
-  if (!config.adminToken) return c.json({ error: "ADMIN_TOKEN is not set" }, 503);
-  if (!safeEqual(c.req.header("x-admin-token") ?? "", config.adminToken)) return c.json({ error: "missing or wrong x-admin-token" }, 401);
-  return null;
-}
 
 const notConfigured = (c: Context) => c.json({ error: "the CFO has no account (CFO_ACCOUNT_ID / CFO_PRIVATE_KEY)" }, 503);
 const fail = (c: Context, err: any) =>
@@ -99,9 +93,9 @@ cfoRoutes.get("/decisions", (c) => {
   return c.json(safe({ decisions: listDecisions(limit), auditExplorer: auditExplorerUrl() }));
 });
 
-/** Run one decision now (admin). */
+/** Run one decision now (operator). */
 cfoRoutes.post("/tick", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
   if (!cfoConfigured()) return notConfigured(c);
   try {
@@ -113,9 +107,9 @@ cfoRoutes.post("/tick", async (c) => {
   }
 });
 
-/** Arm a drill and run a decision on it (admin): { "kind": "hbar_price_split" | "sauce_pool_skew" | "xsauce_ratio_drop" }. */
+/** Arm a drill and run a decision on it (operator): { "kind": "hbar_price_split" | "sauce_pool_skew" | "xsauce_ratio_drop" }. */
 cfoRoutes.post("/drill", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
   if (!cfoConfigured()) return notConfigured(c);
   const body = (await c.req.json().catch(() => ({}))) as { kind?: string };
@@ -131,11 +125,11 @@ cfoRoutes.post("/drill", async (c) => {
 });
 
 /**
- * A person proposes a move (admin); it goes through the same guardrails as the CFO's own.
+ * A person proposes a move (operator); it goes through the same guardrails as the CFO's own.
  * { "action": "stake" | "unstake" | "top_up" | "sweep", "amount_hbar": 3 | "all", "agent"?: "desk.autark.eth", "reason"?: "..." }
  */
 cfoRoutes.post("/propose", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
   if (!cfoConfigured()) return notConfigured(c);
   const b = (await c.req.json().catch(() => ({}))) as { action?: string; amount_hbar?: number | "all"; agent?: string; reason?: string; by?: string };
@@ -146,7 +140,7 @@ cfoRoutes.post("/propose", async (c) => {
   else if ((b.action === "top_up" || b.action === "sweep") && amt && b.agent) action = { kind: b.action, agent: b.agent, amount: amt };
   else return c.json({ error: "need action (stake | unstake | top_up | sweep), amount_hbar, and agent for top_up / sweep" }, 400);
   try {
-    const d = await propose(action, (b.reason ?? "manual proposal").slice(0, 200), (b.by ?? "admin").slice(0, 40));
+    const d = await propose(action, (b.reason ?? "manual proposal").slice(0, 200), decidedBy(c, b.by, "admin"));
     cached = null;
     return c.json(safe(d));
   } catch (err) {
@@ -155,9 +149,9 @@ cfoRoutes.post("/propose", async (c) => {
 });
 
 cfoRoutes.post("/decisions/:id/approve", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
-  const by = ((await c.req.json().catch(() => ({}))) as { by?: string }).by ?? "admin";
+  const by = decidedBy(c, ((await c.req.json().catch(() => ({}))) as { by?: string }).by, "admin");
   try {
     const d = await approve(Number(c.req.param("id")), by.slice(0, 40));
     cached = null;
@@ -168,9 +162,9 @@ cfoRoutes.post("/decisions/:id/approve", async (c) => {
 });
 
 cfoRoutes.post("/decisions/:id/reject", async (c) => {
-  const denied = admin(c);
+  const denied = requireOperator(c);
   if (denied) return denied;
-  const by = ((await c.req.json().catch(() => ({}))) as { by?: string }).by ?? "admin";
+  const by = decidedBy(c, ((await c.req.json().catch(() => ({}))) as { by?: string }).by, "admin");
   try {
     return c.json(safe(await reject(Number(c.req.param("id")), by.slice(0, 40))));
   } catch (err) {

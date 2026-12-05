@@ -49,7 +49,7 @@ describe("wallet sign-in", () => {
   });
 
   it("a logged-out visitor, a made-up cookie and an expired session all see no address", async () => {
-    expect(await (await auth.request("/me")).json()).toEqual({ address: null });
+    expect(await (await auth.request("/me")).json()).toEqual({ address: null, operator: false });
     expect((await me("autark_session=" + "0".repeat(64))).address).toBeNull();
     const { res } = await signIn();
     db.prepare("UPDATE sessions SET expires_at = ?").run(Date.now() - 1);

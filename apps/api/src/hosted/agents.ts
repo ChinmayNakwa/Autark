@@ -6,7 +6,7 @@ import { db } from "../db.js";
 import { apiBase, chat } from "../llm.js";
 import { endpointBlockedReason } from "../registry/probe.js";
 import { getService, registerForWallet, type Service, slug, walletOwner } from "../registry/store.js";
-import { paidRoute, ServiceError } from "../x402/paidRoute.js";
+import { paidRoute, pausedRefusal, ServiceError } from "../x402/paidRoute.js";
 
 export const DEFAULT_HOST = "https://ollama.com";
 
@@ -285,6 +285,7 @@ export async function hostedRoute(c: Context) {
   const service = getService(id);
   const agent = getHosted(id);
   if (!service || !agent || service.owner !== walletOwner(agent.owner)) return c.json({ error: "no such agent" }, 404);
+  if (service.paused && (c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT"))) return pausedRefusal(c);
   const route = paidRoute<{ text: string }, { answer: string; model: string }>({
     seller: id,
     description: service.description,

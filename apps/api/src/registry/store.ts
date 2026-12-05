@@ -66,6 +66,8 @@ export interface Service {
   verifiedAt: string | null;
   /** MCP tools only. A listing with this field is one tool on a seller's server, never a substitute for another listing. */
   access?: ToolAccess;
+  /** Set while the owner has paused the listing. */
+  paused?: boolean;
   /** Fleet members only: the ENS name whose records this listing follows, and what was wrong with them at the last sync. */
   ens?: { name: string; problems: string[] };
 }
@@ -101,6 +103,7 @@ const rowToService = (r: any): Service => ({
   verificationNote: r.verification_note,
   verifiedAt: r.verified_at,
   ...(r.tool_access ? { access: r.tool_access } : {}),
+  ...(r.paused_at ? { paused: true } : {}),
   ...(r.ens_name ? { ens: { name: r.ens_name, problems: JSON.parse(r.ens_problems ?? "[]") } } : {}),
 });
 
@@ -207,6 +210,8 @@ export const deleteService = db.transaction((id: string) => {
   db.prepare("DELETE FROM chain_sellers WHERE service_id = ?").run(id);
   db.prepare("DELETE FROM chain_runs WHERE service_id = ?").run(id);
   db.prepare("DELETE FROM ens_names WHERE service_id = ?").run(id);
+  // The activity log stays; a suggestion about a listing that is gone cannot be approved.
+  db.prepare("UPDATE proposals SET status = 'withdrawn', decided_at = ? WHERE listing_id = ? AND status = 'pending'").run(new Date().toISOString(), id);
   return db.prepare("DELETE FROM services WHERE id = ?").run(id).changes > 0;
 });
 
@@ -267,13 +272,18 @@ const SELF_PAID = `lower(buyer) NOT IN (
   UNION SELECT lower(u.agent_account_id) FROM services s JOIN users u ON s.owner = 'wallet:' || u.address WHERE s.id = @id AND u.agent_account_id IS NOT NULL
 )`;
 
+// Calls that say something about the seller: not unconfirmed ones, and not ones the buyer's own limits or wallet stopped.
+const JUDGED = `service_id = @id AND status != 'unconfirmed' AND (reason IS NULL OR (reason NOT LIKE 'budget:%' AND reason NOT LIKE 'spend cap:%' AND reason NOT LIKE 'payment rejected:%')) AND ${SELF_PAID}`;
+
 export function reputationFor(serviceId: string): Reputation {
-  const rows = db
-    .prepare(
-      `SELECT status, latency_ms, ts FROM ledger WHERE service_id = @id AND status != 'unconfirmed' AND (reason IS NULL OR (reason NOT LIKE 'budget:%' AND reason NOT LIKE 'spend cap:%' AND reason NOT LIKE 'payment rejected:%')) AND ${SELF_PAID}`,
-    )
-    .all({ id: serviceId }) as { status: LedgerStatus; latency_ms: number; ts: string }[];
+  const rows = db.prepare(`SELECT status, latency_ms, ts FROM ledger WHERE ${JUDGED}`).all({ id: serviceId }) as { status: LedgerStatus; latency_ms: number; ts: string }[];
   return computeReputation(rows);
+}
+
+/** Did each of the last `n` calls that count against this seller fail? False when there are fewer than `n`. */
+export function allRecentFailed(serviceId: string, n: number): boolean {
+  const rows = db.prepare(`SELECT status FROM ledger WHERE ${JUDGED} ORDER BY id DESC LIMIT @n`).all({ id: serviceId, n }) as { status: LedgerStatus }[];
+  return rows.length === n && rows.every((r) => r.status !== "paid");
 }
 
 /** The last calls the buyer made to a listing, oldest first, for sparklines. */
@@ -289,7 +299,8 @@ export function searchServices(q: { category?: string; maxPrice?: string; sort?:
     where.push("category = ?");
     params.push(q.category);
   }
-  const rows = db.prepare(`${SELECT_SERVICES} ${where.length ? "WHERE " + where.join(" AND ") : ""}`).all(...params);
+  where.push("services.paused_at IS NULL");
+  const rows = db.prepare(`${SELECT_SERVICES} WHERE ${where.join(" AND ")}`).all(...params);
   let list = rows.map(rowToService).map((s) => ({ ...s, reputation: reputationFor(s.id) }));
   if (q.maxPrice) {
     const max = BigInt(q.maxPrice);

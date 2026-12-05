@@ -79,7 +79,7 @@ npx tsx scripts/hcs-topic.ts cfo
 ```
 
 ```bash
-# one decision now (the page's "Decide now" button does the same)
+# one decision now, from a script (on the page, "Decide now" works for a signed-in owner wallet, OWNER_WALLETS)
 curl -X POST localhost:4021/registry/cfo/tick -H "x-admin-token: $ADMIN_TOKEN" -H 'content-type: application/json' -d '{}'
 ```
 

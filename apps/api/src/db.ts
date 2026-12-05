@@ -237,6 +237,44 @@ if (!(db.prepare("PRAGMA table_info(users)").all() as { name: string }[]).some((
   db.exec("ALTER TABLE users ADD COLUMN agent_account_id TEXT");
 }
 
+// Migrate users created before they could set their own spending limit and low-balance warning (base units).
+if (!(db.prepare("PRAGMA table_info(users)").all() as { name: string }[]).some((c) => c.name === "daily_limit")) {
+  db.exec(`
+    ALTER TABLE users ADD COLUMN daily_limit TEXT;
+    ALTER TABLE users ADD COLUMN low_balance TEXT;
+  `);
+}
+
+// A listing its owner paused: hidden from buyers and takes no payment until resumed.
+if (!(db.prepare("PRAGMA table_info(services)").all() as { name: string }[]).some((c) => c.name === "paused_at")) {
+  db.exec("ALTER TABLE services ADD COLUMN paused_at TEXT");
+}
+
+// Changes suggested to a user for their own listings, waiting for (or decided by) them, and the log of what was done.
+db.exec(`
+CREATE TABLE IF NOT EXISTS proposals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_address TEXT NOT NULL,
+  listing_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  params_json TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_proposals_user ON proposals (user_address, status, listing_id);
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  user_address TEXT NOT NULL,
+  listing_id TEXT,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_user ON activity (user_address, id);
+`);
+
 // Migrate withdrawals made before their authorisation was kept (needed to settle an "unknown" one from the chain).
 const withdrawalColumns = (db.prepare("PRAGMA table_info(withdrawals)").all() as { name: string }[]).map((c) => c.name);
 if (!withdrawalColumns.includes("auth_nonce")) {

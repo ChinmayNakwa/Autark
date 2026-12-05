@@ -4,15 +4,8 @@ export type NavItem = { href: string; label: string };
 export type NavSection = { label: string; items: NavItem[] };
 
 export const NAV_SECTIONS: NavSection[] = [
-  {
-    label: "Firm",
-    items: [
-      { href: "/desk", label: "Export Desk" },
-      { href: "/fleet", label: "Fleet" },
-      { href: "/cfo", label: "CFO" },
-      { href: "/governance", label: "Governance" },
-    ],
-  },
+  // The signed-in user's own firm. Ours is under "Live example".
+  { label: "My firm", items: [{ href: "/firm", label: "My firm" }] },
   { label: "Marketplace", items: [{ href: "/marketplace", label: "Marketplace" }] },
   {
     label: "Agents",
@@ -27,6 +20,15 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/ledger", label: "Ledger" },
       { href: "/flow", label: "Money flow" },
       { href: "/sales", label: "Seller sales" },
+    ],
+  },
+  {
+    label: "Live example",
+    items: [
+      { href: "/desk", label: "Export Desk" },
+      { href: "/fleet", label: "Fleet" },
+      { href: "/cfo", label: "CFO" },
+      { href: "/governance", label: "Governance" },
     ],
   },
 ];

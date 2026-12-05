@@ -21,7 +21,7 @@ import {
 } from "../registry/store.js";
 import { BRIEF_ID, briefOutput } from "../sellers/brief.js";
 import { BudgetLedger } from "../x402/budget.js";
-import { paidRoute, ServiceError } from "../x402/paidRoute.js";
+import { paidRoute, pausedRefusal, ServiceError } from "../x402/paidRoute.js";
 import { validate, validateInput } from "../x402/schema.js";
 import {
   addChainRun,
@@ -186,6 +186,7 @@ export function planChain(
     if (!svc) throw new ChainError(`step ${n}: "${step.serviceId}" is not listed`);
     if (svc.id === self) throw new ChainError(`step ${n}: a chain cannot hire itself`);
     if (isChainLike(svc.id)) throw new ChainError(`step ${n}: ${svc.name} is an agent chain, and chains cannot hire other chains`);
+    if (svc.paused) throw new ChainError(`step ${n}: ${svc.name} is paused by its owner`);
     if (svc.verification !== "verified")
       throw new ChainError(`step ${n}: ${svc.name}'s 402 has not been verified against its listing (${svc.verification}), so a chain will not hire it`);
     const target = props(svc.inputSchema);
@@ -649,6 +650,7 @@ export async function chainRoute(c: Context) {
   const service = getService(id);
   const chain = getChain(id);
   if (!service || !chain || service.owner !== walletOwner(chain.owner)) return c.json({ error: "no such agent chain" }, 404);
+  if (service.paused && (c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT"))) return pausedRefusal(c);
   const price = BigInt(service.price);
   const tally = { cost: 0n, stepsPaid: 0, stepsCached: 0 };
   let payer: string | undefined;

@@ -54,7 +54,7 @@ export function paidTools(): PaidTool[] {
       run: d.handler,
     }));
   const agents: PaidTool[] = listServices()
-    .filter((s) => s.owner.startsWith("wallet:") && s.endpoint.startsWith(`${config.publicBaseUrl}/sellers/u/`))
+    .filter((s) => !s.paused && s.owner.startsWith("wallet:") && s.endpoint.startsWith(`${config.publicBaseUrl}/sellers/u/`))
     .flatMap((s) => {
       const agent = getHosted(s.id);
       if (!agent || s.owner !== walletOwner(agent.owner)) return [];
@@ -73,7 +73,7 @@ export function paidTools(): PaidTool[] {
       ];
     });
   const mcpTools: PaidTool[] = listServices().flatMap((s) => {
-    const row = s.owner.startsWith("wallet:") ? getMcpTool(s.id) : undefined;
+    const row = !s.paused && s.owner.startsWith("wallet:") ? getMcpTool(s.id) : undefined;
     if (!row || s.owner !== walletOwner(row.owner)) return [];
     return [
       {

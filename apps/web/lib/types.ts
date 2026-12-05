@@ -755,7 +755,7 @@ export interface GovernanceLogEntry {
 
 export interface GovernanceView {
   enabled: boolean;
-  adminConfigured: boolean;
+  operatorConfigured: boolean;
   parent: string | null;
   settings: {
     sellerFloor: string;
@@ -818,4 +818,29 @@ export interface WardenView {
   }[];
   checkedAt: string | null;
   error: string | null;
+}
+
+/** GET /registry/mine/firm: the signed-in wallet's own firm. Amounts are base units of the payment asset. */
+export interface FirmView {
+  /** Changes waiting for the owner's approval. */
+  proposals: { id: number; listingId: string; kind: "pause" | "price" | "replace_step"; summary: string; createdAt: string }[];
+  /** Newest first. */
+  activity: { id: number; ts: string; listingId: string | null; action: string; detail: string }[];
+  windowDays: number;
+  wallet: { accountId: string | null; balance: string | null; runwayDays: number | null };
+  totals: { earned: string; spent: string; sales: number };
+  listings: {
+    id: string;
+    name: string;
+    kind: "chain" | "agent" | "mcp" | "external";
+    price: string;
+    verification: string;
+    paused: boolean;
+    earningsSource: "sales" | "autark";
+    sales: number;
+    earned: string;
+    cost: string;
+  }[];
+  advice: { level: "warn" | "info"; listingId: string | null; text: string }[];
+  limits: { dailyLimit: string | null; lowBalance: string | null; spentToday: string; platform: { limit: string; windowMinutes: number } };
 }

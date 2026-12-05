@@ -7,7 +7,7 @@ import { db } from "../db.js";
 import { createAccountFor, operatorConfigured, transferFrom, type TransferOutcome } from "../hedera/operator.js";
 import { SafePayer } from "../x402/safePayer.js";
 import { lookupAuthorization } from "../x402/chain.js";
-import { capForWallet } from "../x402/spendCap.js";
+import { capForUser } from "../x402/userCap.js";
 
 /** Something the signed-in user can act on (status is the HTTP code to answer with). */
 export class AgentWalletError extends Error {
@@ -93,14 +93,14 @@ export async function createAgentAccount(user: string, deps: { create?: (key: Pr
 
 const payers = new Map<string, SafePayer>();
 
-/** The user's payer: signs with their agent wallet and answers to that wallet's own spend cap. */
+/** The user's payer: signs with their agent wallet and answers to the platform's cap and the user's own daily limit. */
 export function getAgentPayer(user: string): SafePayer {
   const address = ensureAgentWallet(user);
   const cached = payers.get(lower(user));
   if (cached && cached.address === address) return cached;
   const key = agentKey(user) as `0x${string}`;
   // Without a Hedera account yet the payer still reports address, balance and cap, and refuses to pay.
-  const payer = new SafePayer(key, capForWallet(address), agentAccountId(user), address);
+  const payer = new SafePayer(key, capForUser(user, address), agentAccountId(user), address);
   payers.set(lower(user), payer);
   return payer;
 }

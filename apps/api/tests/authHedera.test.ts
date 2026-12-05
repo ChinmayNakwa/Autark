@@ -75,7 +75,7 @@ describe("sign-in with a Hedera account (HashPack)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ address: ACCOUNT });
     const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0];
-    expect(await (await auth.request("/me", { headers: { cookie } })).json()).toEqual({ address: ACCOUNT });
+    expect(await (await auth.request("/me", { headers: { cookie } })).json()).toEqual({ address: ACCOUNT, operator: false });
     expect(db.prepare("SELECT COUNT(*) AS n FROM users WHERE address = ?").get(ACCOUNT)).toEqual({ n: 1 });
   });
 

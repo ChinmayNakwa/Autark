@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Card,
   CardContent,
@@ -54,6 +54,11 @@ export default function RunPage() {
   const running = starting || run?.state === "running";
   const liveRef = useRef<HTMLDivElement>(null);
   usePaymentNotices(run);
+
+  // "/run?dry=1" (the free first step on My firm) opens with the dry run already ticked.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("dry") === "1") setForm((f) => ({ ...f, dryRun: true }));
+  }, []);
 
   const llmUp = info?.llm?.available === true;
 

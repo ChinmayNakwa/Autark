@@ -8,7 +8,7 @@ import { hasActiveRun } from "../buyer/scout.js";
 import { hasActiveChain } from "../chains/chains.js";
 import { HostedError, listModels, savedKeys } from "../hosted/agents.js";
 import { clearPlannerLlm, plannerLlmInfo, savePlannerLlm } from "./llm.js";
-import { capForWallet } from "../x402/spendCap.js";
+import { capForUser } from "../x402/userCap.js";
 import { AgentWalletError, agentAccountId, agentEvmAddress, createAgentAccount, ensureAgentWallet, listWithdrawals, usdcBalance, withdraw } from "./wallet.js";
 
 const hashscan = (path: string) => `https://hashscan.io/${config.hedera.network}/${path}`;
@@ -42,7 +42,7 @@ agent.get("/", async (c) => {
       balance: balance?.toString() ?? null,
       balanceUsdc: balance === null ? null : fromUnits(balance),
       balanceError,
-      spendCap: capForWallet(address).status(),
+      spendCap: capForUser(me, address).status(),
       // The user's own model provider settings for planning (never the key); null = their runs plan on the server's key.
       plannerLlm: plannerLlmInfo(me),
       explorer: hashscan(`account/${address}`),

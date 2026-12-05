@@ -23,7 +23,7 @@ It runs every `ENS_WATCH_INTERVAL_SEC` (60 s) whenever ENS sync, `ENS_ADMIN_KEY`
 `ENS_WATCH=0` turns it off.
 
 - `GET /registry/ens/watcher`: the last pass and every write.
-- `POST /registry/ens/watcher/run` (with `x-admin-token`): a pass now.
+- `POST /registry/ens/watcher/run` (signed-in owner wallet, or `x-admin-token` from a script): a pass now.
 - The Fleet page (`/fleet`) shows both under "Status from the agents' own books".
 
 ## Live drill (2026-12-05)

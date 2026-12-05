@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useSWRConfig } from "swr";
+import { useAuth } from "@/components/auth/auth-provider";
+import { OperatorStatus } from "@/components/auth/operator-status";
 import { PageIntro } from "@/components/page-intro";
 import { Stat } from "@/components/stat";
 import { StatusBadge } from "@/components/status-badge";
 import { AddrLink, TxLink } from "@/components/tx-link";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { clock } from "@/lib/format";
 import { useCfo } from "@/lib/hooks";
 import type { CfoAction, CfoDecision, CfoVenueHealth, CfoView } from "@/lib/types";
 
 const API = "/registry/cfo";
-const TOKEN_KEY = "autark-admin-token";
 
 const hbar = (n: number | null | undefined, digits = 4) => (n === null || n === undefined ? "—" : `${n.toFixed(digits)} HBAR`);
 const tb = (s?: string) => (s === undefined ? 0 : Number(s) / 1e8);
@@ -44,36 +44,15 @@ const SOURCE_LABEL: Record<string, string> = {
 export default function CfoPage() {
   const { data, error, isLoading } = useCfo();
   const { mutate } = useSWRConfig();
-  const [token, setToken] = useState("");
+  const { operator } = useAuth();
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      setToken(sessionStorage.getItem(TOKEN_KEY) ?? "");
-    } catch {
-      // storage blocked: the token just is not remembered
-    }
-  }, []);
-
-  const saveToken = (v: string) => {
-    setToken(v);
-    try {
-      sessionStorage.setItem(TOKEN_KEY, v);
-    } catch {
-      // ignore
-    }
-  };
-
   async function admin(label: string, path: string, body: unknown = {}) {
-    if (!token) {
-      toast.error("Enter the admin token first");
-      return;
-    }
     setBusy(label);
     try {
       const res = await fetch(`${API}${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-admin-token": token },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
       const j = (await res.json().catch(() => null)) as (CfoDecision & { error?: string }) | null;
@@ -90,7 +69,7 @@ export default function CfoPage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-10">
       <PageIntro
-        eyebrow="our treasury · smartest defi agent"
+        eyebrow="live example · our treasury · smartest defi agent"
         title="CFO"
         description="The fleet's treasury agent. It reads every agent's books from HCS, buys its market data over x402, and keeps each agent funded. Idle money goes into SaucerSwap's xSAUCE only when the yield beats the fees, and a circuit breaker pulls it out when the prices stop making sense. An LLM proposes each move; code enforces the limits, big moves wait for a person, and every decision is published on HCS."
       />
@@ -167,14 +146,16 @@ export default function CfoPage() {
               <li key={d.id} className="rounded-xl border border-warn/40 bg-warn/5 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm">{describe(d.action)}</span>
-                  <div className="flex gap-2">
-                    <Button size="sm" disabled={busy !== null} onClick={() => admin(`approve-${d.id}`, `/decisions/${d.id}/approve`, { by: "cfo page" })}>
-                      Approve
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => admin(`reject-${d.id}`, `/decisions/${d.id}/reject`, { by: "cfo page" })}>
-                      Reject
-                    </Button>
-                  </div>
+                  {operator ? (
+                    <div className="flex gap-2">
+                      <Button size="sm" disabled={busy !== null} onClick={() => admin(`approve-${d.id}`, `/decisions/${d.id}/approve`, { by: "cfo page" })}>
+                        Approve
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => admin(`reject-${d.id}`, `/decisions/${d.id}/reject`, { by: "cfo page" })}>
+                        Reject
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">{d.reason}</p>
                 <p className="mt-1 text-xs text-muted-foreground">Approving re-checks every limit on fresh prices before anything moves.</p>
@@ -195,18 +176,13 @@ export default function CfoPage() {
             ) : null}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
-            <Input
-              type="password"
-              placeholder="admin token"
-              value={token}
-              onChange={(e) => saveToken(e.target.value)}
-              className="h-8 w-40 font-mono text-xs"
-              aria-label="Admin token"
-            />
-            <Button size="sm" disabled={busy !== null} onClick={() => admin("tick", "/tick")}>
-              {busy === "tick" ? "Deciding…" : "Decide now"}
-            </Button>
-            {data
+            <OperatorStatus />
+            {operator ? (
+              <Button size="sm" disabled={busy !== null} onClick={() => admin("tick", "/tick")}>
+                {busy === "tick" ? "Deciding…" : "Decide now"}
+              </Button>
+            ) : null}
+            {data && operator
               ? Object.entries(data.drills).map(([kind, text]) => (
                   <Button key={kind} size="sm" variant="outline" title={text} disabled={busy !== null} onClick={() => admin(kind, "/drill", { kind })}>
                     {busy === kind ? "Running…" : `Drill: ${kind.replaceAll("_", " ")}`}
@@ -216,7 +192,7 @@ export default function CfoPage() {
           </div>
         </div>
         {!isLoading && !(data?.decisions.length) ? (
-          <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted-foreground">No decisions yet. Press "Decide now" (needs the admin token).</p>
+          <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted-foreground">No decisions yet.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {(data?.decisions ?? []).map((d) => (

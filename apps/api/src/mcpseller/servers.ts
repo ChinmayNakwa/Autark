@@ -17,7 +17,7 @@ import {
   type ToolAccess,
   walletOwner,
 } from "../registry/store.js";
-import { paidRoute, ServiceError } from "../x402/paidRoute.js";
+import { paidRoute, pausedRefusal, ServiceError } from "../x402/paidRoute.js";
 import { hasRiskyPattern, validateInput } from "../x402/schema.js";
 import {
   callRemoteTool,
@@ -401,6 +401,7 @@ export async function mcpToolRoute(c: Context) {
   const service = getService(id);
   const row = getMcpTool(id);
   if (!service || !row || service.owner !== walletOwner(row.owner)) return c.json({ error: "no such tool" }, 404);
+  if (service.paused && (c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT"))) return pausedRefusal(c);
   const route = paidRoute<Record<string, unknown>, ToolAnswer>({
     seller: id,
     description: service.description,

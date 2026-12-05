@@ -12,6 +12,8 @@ export type WalletKind = "hashpack" | "evm";
 interface AuthState {
   /** The signed-in user: a Hedera account id (0.0.x) or a lower-case 0x address; null for a visitor. */
   address: string | null;
+  /** True when the signed-in wallet is one of the server's owner wallets. */
+  operator: boolean;
   loading: boolean;
   busy: boolean;
   error: string | null;
@@ -25,7 +27,7 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { data, isLoading, mutate } = useSWR<{ address: string | null }>("/auth/me", fetcher, { revalidateOnFocus: true });
+  const { data, isLoading, mutate } = useSWR<{ address: string | null; operator?: boolean }>("/auth/me", fetcher, { revalidateOnFocus: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pairingUri, setPairingUri] = useState<string | null>(null);
@@ -37,7 +39,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPairingUri(null);
       try {
         const address = kind === "hashpack" ? await signInWithHashPack(setPairingUri) : await signInWithWallet();
-        await mutate({ address }, { revalidate: false });
+        // Revalidates after setting the address: only the server knows whether this wallet is an owner.
+        await mutate({ address });
       } catch (err) {
         setError(kind === "hashpack" ? (isUserRejection(err) ? null : err instanceof Error ? err.message : "sign-in failed") : walletErrorMessage(err));
       } finally {
@@ -60,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [mutate]);
 
   const value = useMemo<AuthState>(
-    () => ({ address: data?.address ?? null, loading: isLoading, busy, error, pairingUri, signIn, signOut }),
+    () => ({ address: data?.address ?? null, operator: data?.operator === true, loading: isLoading, busy, error, pairingUri, signIn, signOut }),
     [data, isLoading, busy, error, pairingUri, signIn, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

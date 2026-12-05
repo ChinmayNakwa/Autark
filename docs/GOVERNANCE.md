@@ -27,7 +27,7 @@ One open proposal per name. The loop never approves anything.
 
 ## Approving
 
-`POST /registry/governance/proposals/:id/approve` (admin token; the page sends it). The proposal is claimed as
+`POST /registry/governance/proposals/:id/approve` (owner wallet: sign in on the page; scripts may send `x-admin-token`). The proposal is claimed as
 `executing`, then re-checked. If what it was based on no longer holds, it is **rejected** and nothing is written:
 
 | Kind | Re-checked before writing |
@@ -63,7 +63,8 @@ Every allowed write, rejection, cancel and failure lands in the log with its Eth
 | `PROPOSAL_TTL_HOURS` | `24` | a pending proposal expires after this |
 | `GOVERNANCE_INTERVAL_SEC` | `60` | loop period |
 | `GOVERNANCE_LOOP` | on | `0` turns the loop off |
-| `ADMIN_TOKEN` | — | needed to approve, cancel or run a pass |
+| `OWNER_WALLETS` | — | wallets that may approve, cancel or run a pass from the page |
+| `ADMIN_TOKEN` | — | the same for scripts (`x-admin-token`); empty = off |
 
 ## A replacement to prune to: the fx-backup standby
 

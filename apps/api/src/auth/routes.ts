@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { getAddress, isAddress, recoverMessageAddress } from "viem";
 import { config } from "../config.js";
+import { isOwnerWallet } from "./operator.js";
 import { SESSION_COOKIE } from "../http/cors.js";
 import { accountKey, isHederaAccount, verifyHederaSignature } from "./hedera.js";
 import {
@@ -107,7 +108,10 @@ auth.post("/login", bodyLimit({ maxSize: 4096, onError: (c) => c.json({ error: "
   return c.json({ address: signer.toLowerCase() });
 });
 
-auth.get("/me", (c) => c.json({ address: currentUser(c) }));
+auth.get("/me", (c) => {
+  const address = currentUser(c);
+  return c.json({ address, operator: isOwnerWallet(address) });
+});
 
 auth.post("/logout", (c) => {
   deleteSession(getCookie(c, SESSION_COOKIE));

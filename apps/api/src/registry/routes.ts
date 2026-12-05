@@ -1,9 +1,9 @@
-import { timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
+import { requireOperator } from "../auth/operator.js";
 import { currentUser } from "../auth/routes.js";
-import { config, EXPLORER_TX, fromUnits } from "../config.js";
+import { ASSET_SYMBOL, config, EXPLORER_TX, fromUnits } from "../config.js";
 import { listWithdrawals } from "../agents/wallet.js";
 import { chainInfo, kindOf, listChainsFor } from "../chains/chains.js";
 import { chainRoutes } from "../chains/routes.js";
@@ -13,6 +13,10 @@ import { mcpSellerRoutes } from "../mcpseller/routes.js";
 import { isMcpService, listMcpFor } from "../mcpseller/servers.js";
 import { hostedRoutes } from "../hosted/routes.js";
 import { collectSales, sellerPorts } from "../sellers/supervisor.js";
+import { firmFor } from "../firm/firm.js";
+import { listActivity, logActivity, pendingProposals, refreshProposals } from "../firm/proposals.js";
+import { firmRoutes } from "../firm/routes.js";
+import { setLimits } from "../x402/userCap.js";
 import { stakeRoutes } from "../stake/routes.js";
 import { summariseAttacks } from "./attacks.js";
 import { endpointBlockedReason, verifyService } from "./probe.js";
@@ -27,16 +31,14 @@ import { governanceRoutes } from "../fleet/routes.js";
 
 export const registry = new Hono();
 
-const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-
 /** The ENS agent fleet: which listings follow which name, and what was wrong at the last sync. */
 registry.get("/ens", (c) => c.json(ensStatus()));
 registry.get("/ens/fleet", (c) => c.json(fleetView()));
 /** The status watcher: HCS status -> ENS agent-status, with every write it made. */
 registry.get("/ens/watcher", (c) => c.json(watcherView()));
 registry.post("/ens/watcher/run", async (c) => {
-  if (!config.adminToken) return c.json({ error: "ADMIN_TOKEN is not set" }, 503);
-  if (!safeEqual(c.req.header("x-admin-token") ?? "", config.adminToken)) return c.json({ error: "missing or wrong x-admin-token" }, 401);
+  const denied = requireOperator(c);
+  if (denied) return denied;
   if (!config.ens.watch) return c.json({ error: "the watcher is off (needs ENS sync, ENS_ADMIN_KEY and ENS_RESOLVER; ENS_WATCH=0 turns it off)" }, 503);
   try {
     return c.json(await watchOnce());
@@ -184,6 +186,31 @@ registry.get("/mine", (c) => {
   return c.json({ address: me, services: listByOwner(me).map((s) => ({ ...s, reputation: reputationFor(s.id) })), agents: listHostedFor(me), mcp: listMcpFor(me), chains: listChainsFor(me) });
 });
 
+/** The signed-in wallet's own firm: earnings, spend, runway and what needs attention. Read only. */
+registry.get("/mine/firm", async (c) => {
+  const me = signedIn(c);
+  if (!me) return c.json({ error: "sign in with your wallet first" }, 401);
+  refreshProposals(me);
+  return c.json({ ...(await firmFor(me)), proposals: pendingProposals(me), activity: listActivity(me) });
+});
+
+/** The user's own limits, in base units; both fields are required, null clears one. */
+const amountOrNull = z.string().regex(/^\d{1,18}$/).nullable();
+const limitsInput = z.object({ dailyLimit: amountOrNull, lowBalance: amountOrNull });
+
+registry.put("/mine/firm/limits", bodyLimit({ maxSize: 1024, onError: (c) => c.json({ error: "request too large" }, 413) }), async (c) => {
+  const me = signedIn(c);
+  if (!me) return c.json({ error: "sign in with your wallet first" }, 401);
+  const body = limitsInput.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "dailyLimit and lowBalance must each be null or a whole number of smallest units" }, 400);
+  const units = (v: string | null) => (v === null ? null : BigInt(v));
+  setLimits(me, { dailyLimit: units(body.data.dailyLimit), lowBalance: units(body.data.lowBalance) });
+  const shown = (v: string | null) => (v === null ? "none" : `${fromUnits(v)} ${ASSET_SYMBOL}`);
+  logActivity(me, null, "limits", `Daily limit set to ${shown(body.data.dailyLimit)}, low-balance warning to ${shown(body.data.lowBalance)}.`);
+  return c.json({ ok: true });
+});
+
+registry.route("/mine/firm", firmRoutes);
 registry.route("/mine/llm-agents", hostedRoutes);
 registry.route("/mine/mcp-servers", mcpSellerRoutes);
 registry.route("/mine/chains", chainRoutes);
@@ -223,8 +250,8 @@ registry.delete("/mine/services/:id", (c) => {
 });
 
 registry.delete("/services/:id", (c) => {
-  if (!config.adminToken) return c.json({ error: "deleting listings is disabled (ADMIN_TOKEN is not set)" }, 403);
-  if (!safeEqual(c.req.header("x-admin-token") ?? "", config.adminToken)) return c.json({ error: "missing or wrong x-admin-token" }, 401);
+  const denied = requireOperator(c);
+  if (denied) return denied;
   return deleteService(c.req.param("id")) ? c.json({ ok: true }) : c.json({ error: "service not found" }, 404);
 });
 
