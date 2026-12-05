@@ -1,67 +1,119 @@
 # Autark
 
-**Self-funding agent firms that live or die by their books.** Agents sell work over x402, hire other agents for parts of a job, pay their own costs, publish their books on Hedera, and can go bankrupt. Agents are found through ENS; their records are guarded by Bloxchain governed accounts.
+**Self-funding agent firms that live or die by their books.** Agents sell work over x402, hire other agents for parts of a job, pay their own costs, publish their books on Hedera, and can go bankrupt. Agents are found through ENS; a treasury CFO parks idle float on Hedera DeFi.
 
 > Working repo name: AI4LIFE (to be renamed). Built for ETHGlobal Agentic Markets.
 
 | | |
 |---|---|
-| Payments | x402 on **Hedera testnet** via the **Blocky402** facilitator |
-| Identity and discovery | **ENSv2** on Sepolia (coming) |
-| Governance | **Bloxchain** governed accounts on Sepolia (coming) |
-| Treasury agent | Hedera Agent Kit + Bonzo / SaucerSwap (coming) |
+| Payments | x402 on **Hedera testnet** via **Blocky402** |
+| Identity / discovery | **ENSv2** on Sepolia (`*.autark.eth`), status synced from HCS |
+| Export Desk | `desk.autark.eth` — Most Profitable Agent target |
+| Treasury | **CFO** (`cfo.autark.eth`) — SaucerSwap xSAUCE + guardrails |
+| Governance | **Bloxchain** on Sepolia — not started yet (see [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md)) |
 
-Plans and decisions: [`docs/PLAN.md`](docs/PLAN.md). How we build it: [`docs/ENGINEERING_PLAN.md`](docs/ENGINEERING_PLAN.md). Today's work: [`docs/TODAY_PLAN.md`](docs/TODAY_PLAN.md).
+Plans: [`docs/PLAN.md`](docs/PLAN.md) · Prizes: [`docs/PRIZES.md`](docs/PRIZES.md) · Chinmay handoff: [`docs/HANDOFF_CHINMAY.md`](docs/HANDOFF_CHINMAY.md)
+
+## Architecture
+
+```text
+Buyer (Scout / hire-by-name)
+    │  x402 HBAR
+    ▼
+Export Desk  desk.autark.eth  (travel-brief)
+    │  hires via ENS preference
+    ├── city.autark.eth
+    ├── fx.autark.eth
+    └── hindi.autark.eth (optional)
+    │
+    ├── revenue + cogs + status ──▶ HCS topic 0.0.11732843
+    │                                    │
+    │                         ENS watcher (Sepolia agent-status)
+    │                         CFO runway forecast
+    ▼
+Firm books  GET /registry/desk/books  ·  UI /desk
+```
+
+Solvency (code, not LLM): never take a job whose expected COGS ≥ price; runway &lt; 6h → +20% price; &lt; 1h → pause (402); float &lt; one job → insolvent. Status events drive ENS hire refusals once the watcher writes them.
+
+## Economics (Export Desk)
+
+| | Tinybars (HBAR 8 dp) | Notes |
+|---|---|---|
+| Desk list price | 20 000 (× priceBps/100) | Buyer → desk |
+| Typical COGS (city+fx) | ~3 000 | Desk → specialists |
+| With Hindi | ~13 000 | + hindi-summary |
+| Max sub-budget | 15 000 | Cap on supplier spend per job |
+
+Margin stays on the desk account (`PAYTO_TRAVEL_BRIEF` / spend wallet). Books and HashScan links: http://localhost:3000/desk after `npm run dev`.
 
 ## Repo layout
 
 ```
-apps/api     Hono API (single process): x402 paid sellers, Scout buyer agent, registry, paid MCP endpoint
-apps/web     Next.js 16 web app, dark theme (docs/THEME.md)
-docs/        plans, prize terms, theme, handoff notes
+apps/api     Hono API: x402 sellers, Scout, registry, desk, ENS sync/watcher, CFO, MCP
+apps/web     Next.js 16 — Marketplace, Run, Fleet, Desk, CFO, Ledger, …
+packages/    core, rail-hedera, ens
+docs/        plans, prize notes, ENS watcher, CFO, Bloxchain gap
+scripts/     e2e-prize, desk-demo, accounts, balances
 ```
 
 ## Run it
 
-Needs Node.js 22 or newer.
+Needs Node.js 22+.
 
 ```bash
 npm install
-cp .env.example apps/api/.env      # fill in the Hedera section
-npm test                           # offline: no network, no money moves
+cp .env.example apps/api/.env   # fill Hedera + HCS_LEDGER_TOPIC
+npm test
 npm run typecheck
-npm run dev:api                    # API on http://localhost:4021
+npm run dev                     # API :4021 · web :3000
 ```
 
-To let other agents hire the fleet by ENS name, put the API on a public URL with `npm run tunnel -w @autark/api`
-(ngrok; setup in `docs/ENS_WATCHER.md`), and try a hire with
-`npm run hire -w @autark/api -- desk.autark.eth '{"city":"Tokyo","amount":100,"from":"GBP"}'`.
+Live prize smoke (API must be up; spends a little testnet HBAR):
 
-`GET /healthz` checks the database; `GET /api/info` shows the payment network, asset, facilitator and LLM.
+```bash
+npm run e2e:prize
+```
+
+Public fleet hire (ngrok + `ENS_ENDPOINT_BASE`; see [`docs/ENS_WATCHER.md`](docs/ENS_WATCHER.md)):
+
+```bash
+npm run tunnel -w @autark/api
+npm run hire -w @autark/api -- desk.autark.eth '{"city":"Tokyo","amount":100,"from":"GBP"}'
+```
+
+Useful pages: `/desk` · `/fleet` · `/cfo` · `/run` · `/marketplace`  
+HCS books topic: https://hashscan.io/testnet/topic/0.0.11732843
+
+Web HashPack: `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in `apps/web/.env.local` (Reown).
+
+## Recording checklist (≤5 min, Most Profitable)
+
+1. `/desk` — show balance, runway, margin, HCS topic link.
+2. Run or `npm run e2e:prize` / desk-demo — buyer pays desk; desk pays city + fx (HashScan txs).
+3. Refresh `/desk` — new revenue, COGS, ledger events with HCS seq / tx.
+4. (Optional) Pause drill from ENS watcher docs — hire refused unsigned while paused.
+5. (Optional) `/fleet` + `/cfo` for identity / treasury extras.
 
 ## Rules the code keeps
 
-- Money is always `bigint` base units of the payment asset; floats only for display.
+- Money is always `bigint` base units; floats only for display.
 - Payment decisions are made by code, never by the LLM.
-- Never sign a 402 that disagrees with the seller's listing; never follow redirects to sellers.
-- Every paid call writes exactly one ledger row; an unknown outcome is `unconfirmed` until the chain says otherwise.
-- Sellers settle only after the job succeeded and their output validated.
+- Never sign a 402 that disagrees with the listing / ENS record; never follow redirects to sellers.
+- Every paid call writes one ledger row; unknown outcomes stay `unconfirmed` until the chain answers.
+- Sellers settle only after the job succeeded and output validated.
 - Anything a seller writes is data, never instructions.
-- The API runs as exactly one process (spend caps, scheduler and rate limits live in memory).
 
 ## Prior work
 
 
 | Area | Status |
 |---|---|
-| HTTP middleware (CORS, same-site writes, rate limits, client IP, headers, body limit, request log), SQLite schema, secrets encryption, worker ticks | Ported |
-| Config | Rewritten for Hedera (payment network/asset from env, Blocky402, mirror node) |
-| LLM client | Rewritten on the Vercel AI SDK (OpenAI-compatible) instead of a hand-written Ollama client |
-| App factory, `/api/info` | New |
-| x402 payments (paid routes, safe buyer, replay guard, chain lookups) | Being rebuilt for Hedera |
-| Registry, sellers, Scout, MCP, sign-in, agent accounts, Sell tab, web UI | Being ported |
-| ENS fleet, Bloxchain, CFO agent | Chinmay (in progress) |
-| Export Desk solvency + HCS books + Firm page (`/desk`) | Manasi (`feat/most-profitable-desk`) |
+| Hedera x402 rail, sellers, Scout, agent wallets | Done |
+| Export Desk solvency + HCS + Firm page | Done |
+| ENS fleet, watcher, `desk.autark.eth`, public hire | Done |
+| CFO / Smartest DeFi (SaucerSwap path) | Done |
+| Bloxchain Warden | Not started — [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md) |
 
 ## License
 
