@@ -21,7 +21,9 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome lint .",
     "format": "biome format --write .",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "e2e:prize": "tsx scripts/e2e-prize.ts",
+    "desk-demo": "tsx scripts/desk-demo.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
