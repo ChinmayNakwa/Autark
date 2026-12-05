@@ -7,6 +7,8 @@ import {
   assessBonzo,
   assessXsauce,
   checkAction,
+  dcaRule,
+  dcaSignal,
   forecastAgent,
   ruleDecision,
   tinybars,
@@ -18,7 +20,7 @@ import {
   type VenueHealth,
 } from "../src/cfo/model.js";
 import { snapshotFromPulse } from "../src/cfo/pulse.js";
-import { auditMessage, failInterrupted, getDecision, insertDecision, lastMoveMs, pendingDecisions, updateDecision } from "../src/cfo/store.js";
+import { auditMessage, boughtSince, failInterrupted, priceHistory, recordPrice, getDecision, insertDecision, lastMoveMs, pendingDecisions, updateDecision } from "../src/cfo/store.js";
 import { config } from "../src/config.js";
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
@@ -352,6 +354,64 @@ describe("decision store", () => {
     const msg = auditMessage(getDecision(d.id)!);
     expect(msg).toMatchObject({ v: 1, agent: "cfo.autark.eth", kind: "decision", status: "executed", txs: ["0xabc"], drill: "sauce_pool_skew: test" });
     expect(JSON.stringify(msg).length).toBeLessThan(1024);
+  });
+});
+
+describe("smart DCA", () => {
+  const p = policy({ dca: { maxBuy: tinybars(1), dailyBudget: tinybars(3) } });
+  const sig = (s = {}) => ({ samples: 5, vsAveragePct: 0, volatilityPct: 1, boughtToday: 0n, ...s });
+  const check = (b: Book, amount = 1, pol = p, xsauce = OK) =>
+    checkAction({ kind: "buy", amount: tinybars(amount) }, { book: b, policy: pol, xsauce, apyPct: 1.68, nowMs: NOW, lastMoveMs: null });
+
+  it("compares the price with earlier looks", () => {
+    const s = dcaSignal([{ ts: 1, price: 0.02 }, { ts: 2, price: 0.02 }], 0.019, 0n);
+    expect(s.samples).toBe(2);
+    expect(s.vsAveragePct).toBeCloseTo(-5);
+    expect(s.volatilityPct).toBeCloseTo(Math.sqrt(12.5));
+    expect(dcaSignal([], 0.02, 0n).vsAveragePct).toBeNull();
+  });
+
+  it("sizes by price and volatility, and waits when dear or short of history", () => {
+    const amount = (s = {}) => dcaRule(book({ dca: sig(s) }), p)!.amount;
+    expect(amount({ vsAveragePct: -3 })).toBe(tinybars(1));
+    expect(amount()).toBe(tinybars(0.5));
+    expect(amount({ volatilityPct: 8 })).toBe(tinybars(0.25));
+    expect(amount({ vsAveragePct: 3 })).toBe(0n);
+    expect(amount({ samples: 2 })).toBe(0n);
+    expect(amount({ boughtToday: tinybars(3) })).toBe(0n);
+    expect(dcaRule(book(), policy())).toBeNull();
+  });
+
+  it("holds the buy to its limits", () => {
+    const b = book({ dca: sig() });
+    expect(check(b)).toMatchObject({ allowed: true, needsApproval: false });
+    expect(check(b, 1.5).allowed).toBe(false);
+    expect(check(book({ dca: sig({ boughtToday: tinybars(2.5) }) })).allowed).toBe(false);
+    expect(check(book({ dca: sig({ samples: 1 }) })).allowed).toBe(false);
+    expect(check(book({ dca: sig(), cfoHbar: tinybars(4) })).allowed).toBe(false);
+    expect(check(book({ dca: sig(), agents: [forecast({ reportedStatus: "paused" })] })).allowed).toBe(false);
+    expect(check(b, 1, policy()).reasons.join()).toContain("smart DCA is off");
+    expect(check(b, 1, p, UNSAFE).allowed).toBe(false);
+  });
+
+  it("lets the rules and the model buy", () => {
+    const b = book({ dca: sig({ vsAveragePct: -3 }) });
+    expect(ruleDecision({ book: b, policy: p, xsauce: OK, apyPct: 1.68 }).action).toEqual({ kind: "buy", amount: tinybars(1) });
+    const input = { book: b, policy: p, market: market(), xsauce: OK, bonzo: OK, baseline: { action: { kind: "hold" }, reason: "x" }, recent: [] } as BrainInput;
+    expect(parseReply('{"action":"buy","amount_hbar":0.5,"reason":"cheap today"}', input)).toMatchObject({ action: { kind: "buy", amount: tinybars(0.5) } });
+    expect(parseReply('{"action":"buy","reason":"cheap today"}', input)).toHaveProperty("error");
+  });
+
+  it("keeps spaced price looks and totals the day's buys", () => {
+    recordPrice(0.02, NOW);
+    recordPrice(0.03, NOW + 60_000);
+    recordPrice(0.021, NOW + 10 * 60_000);
+    expect(priceHistory(NOW + H).map((s) => s.price)).toEqual([0.02, 0.021]);
+    const since = Date.now() - 1000;
+    const base = { ts: new Date().toISOString(), trigger: "manual", source: "llm", reason: "r", verdict: { allowed: true, needsApproval: false, emergency: false, reasons: [] }, inputs: {}, steps: [], error: null };
+    insertDecision({ ...base, action: { kind: "buy", amount: "50" }, status: "executed" });
+    insertDecision({ ...base, action: { kind: "buy", amount: "70" }, status: "refused" });
+    expect(boughtSince(since)).toBe(50n);
   });
 });
 

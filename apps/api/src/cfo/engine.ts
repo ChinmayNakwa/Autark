@@ -20,6 +20,7 @@ import {
   actionFromJson,
   actionJson,
   assessBonzo,
+  dcaSignal,
   assessXsauce,
   checkAction,
   describe,
@@ -36,7 +37,12 @@ import {
 } from "./model.js";
 import { quoteHbarToSauce, quoteSauceToHbar, sauceBalance, stakeSauce, swapHbarForSauce, swapSauceForHbar, unstakeXsauce } from "./saucerswap.js";
 import {
+  addDcaSauce,
+  boughtSince,
   CFO_AGENT,
+  dcaSauce,
+  priceHistory,
+  recordPrice,
   failInterrupted,
   getDecision,
   getState,
@@ -77,6 +83,9 @@ export function policyFromConfig(): Policy {
     sweepEnabled: process.env.CFO_SWEEP === "1",
     agentFloor: tinybars(Number(process.env.CFO_AGENT_FLOOR_HBAR ?? "10")),
     maxSlippageBps: Number(process.env.CFO_MAX_SLIPPAGE_BPS ?? "300"),
+    ...(process.env.CFO_DCA === "1"
+      ? { dca: { maxBuy: tinybars(Number(process.env.CFO_DCA_MAX_HBAR ?? "1")), dailyBudget: tinybars(Number(process.env.CFO_DCA_DAILY_HBAR ?? "3")) } }
+      : {}),
   };
 }
 
@@ -178,11 +187,14 @@ export async function gather(opts: { drill?: DrillKind | null; buy?: boolean } =
     maxPoolGapPct: config.cfo.maxPoolGapPct,
     maxJumpPct: config.cfo.maxJumpPct,
   });
+  // Judged against the looks before this one, then this look joins them.
+  const dca = policy.dca ? dcaSignal(priceHistory(now), market.hbarPerSauce.v2, boughtSince(now - 24 * 3_600_000)) : undefined;
   // Remembered values only move on a decision's own look at real data. A drill must not change what the breaker
   // compares against, and neither may the page's polling: it would absorb a sudden move before a decision saw it.
   if (opts.buy && !market.drill) {
     if (market.xsauceRatio !== null && (last.ratio === null || market.xsauceRatio > last.ratio)) setState("xsauce_ratio_high", String(market.xsauceRatio));
     if (market.hbarPerSauce.v2 !== null) setState("sauce_v2_last", String(market.hbarPerSauce.v2));
+    if (market.hbarPerSauce.v2 !== null) recordPrice(market.hbarPerSauce.v2, now);
   }
   // The desk's books under its former names are still its books.
   const events = asDesk(ledger.events);
@@ -190,7 +202,7 @@ export async function gather(opts: { drill?: DrillKind | null; buy?: boolean } =
   return {
     market,
     positions,
-    book: { cfoHbar: positions.cfoHbar, stakedHbar: positions.stakedHbar, agents },
+    book: { cfoHbar: positions.cfoHbar, stakedHbar: positions.stakedHbar, agents, ...(dca ? { dca } : {}) },
     xsauce,
     bonzo: assessBonzo(market),
     ledger: { source: ledger.source, topic: ledger.topic, lastSequence: ledger.lastSequence, events: ledger.events.length, untrusted: ledger.untrusted },
@@ -216,6 +228,12 @@ async function hederaTransfer(step: string, from: string, key: string, to: strin
   return { step, hash: r.transactionId as `0x${string}`, url: `${EXPLORER_TX}${r.transactionId}` };
 }
 
+/** SAUCE that staking may move: everything but what DCA bought. */
+async function looseSauce(): Promise<bigint> {
+  const loose = (await sauceBalance()) - dcaSauce();
+  return loose > 0n ? loose : 0n;
+}
+
 /**
  * Carries out an action, appending every transaction to `steps` as it lands, so a move that fails halfway (a swap
  * done, the stake not) still shows exactly what went through.
@@ -224,10 +242,17 @@ export async function execute(a: Action, p: Policy, decisionId: number, steps: T
   switch (a.kind) {
     case "hold":
       return steps;
+    case "buy": {
+      const quote = await quoteHbarToSauce(a.amount);
+      const before = await sauceBalance();
+      steps.push(await swapHbarForSauce(a.amount, slip(quote, p)));
+      addDcaSauce((await sauceBalance()) - before);
+      return steps;
+    }
     case "stake": {
       const quote = await quoteHbarToSauce(a.amount);
       steps.push(await swapHbarForSauce(a.amount, slip(quote, p)));
-      const sauce = await sauceBalance();
+      const sauce = await looseSauce();
       steps.push(...(await stakeSauce(sauce)));
       return steps;
     }
@@ -237,7 +262,7 @@ export async function execute(a: Action, p: Policy, decisionId: number, steps: T
       const proportional = a.amount !== "all" && pos.valuedBy !== "unknown" && a.amount < pos.stakedHbar;
       const share = proportional ? (pos.xsauce * (a.amount as bigint)) / pos.stakedHbar : pos.xsauce;
       if (share > 0n) steps.push(...(await unstakeXsauce(share)));
-      const sauce = await sauceBalance();
+      const sauce = await looseSauce();
       const quote = await quoteSauceToHbar(sauce);
       steps.push(...(await swapSauceForHbar(sauce, slip(quote, p))));
       return steps;
@@ -306,9 +331,11 @@ async function run(d: DecisionRow, p: Policy): Promise<DecisionRow> {
 // The tick
 // ---------------------------------------------------------------------------------------------------------------------
 
+const round2 = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100);
+
 function inputsOf(pic: Picture, baseline: Proposal, note?: string) {
   const facts = brainFacts({ book: pic.book, policy: pic.policy, market: pic.market, xsauce: pic.xsauce, bonzo: pic.bonzo, baseline, recent: [] });
-  return { ...facts, ledger: pic.ledger, data: pic.data, drill: pic.market.drill ? `${pic.market.drill}: ${DRILLS[pic.market.drill as DrillKind]}` : null, ...(note ? { note } : {}) };
+  return { ...facts, ledger: pic.ledger, data: pic.data, ...(pic.book.dca ? { dcaSignal: { samples: pic.book.dca.samples, vsAveragePct: round2(pic.book.dca.vsAveragePct), volatilityPct: round2(pic.book.dca.volatilityPct) } } : {}), drill: pic.market.drill ? `${pic.market.drill}: ${DRILLS[pic.market.drill as DrillKind]}` : null, ...(note ? { note } : {}) };
 }
 
 /**

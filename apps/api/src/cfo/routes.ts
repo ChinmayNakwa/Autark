@@ -3,7 +3,7 @@ import { decidedBy, requireOperator } from "../auth/operator.js";
 import { config } from "../config.js";
 import { cfoAccount } from "./evm.js";
 import { approve, armDrill, CfoError, cfoConfigured, DRILLS, gather, propose, reject, tick, type DrillKind, type Picture } from "./engine.js";
-import { hbar, tinybars, type Action } from "./model.js";
+import { DCA_MIN_SAMPLES, hbar, tinybars, type Action } from "./model.js";
 import { auditExplorerUrl, CFO_AGENT, listDecisions, pendingDecisions } from "./store.js";
 
 export const cfoRoutes = new Hono();
@@ -44,7 +44,20 @@ function overview(pic: Picture) {
       xsauce: Number(pic.positions.xsauce) / 1e6,
       sauceValue: Number(pic.positions.sauceValue) / 1e6,
       valuedBy: pic.positions.valuedBy,
+      dcaSauce: Number(pic.positions.dcaSauce) / 1e6,
     },
+    dca:
+      p.dca && pic.book.dca
+        ? {
+            maxBuyHbar: hbar(p.dca.maxBuy),
+            dailyBudgetHbar: hbar(p.dca.dailyBudget),
+            boughtTodayHbar: hbar(pic.book.dca.boughtToday),
+            vsAveragePct: pic.book.dca.vsAveragePct,
+            volatilityPct: pic.book.dca.volatilityPct,
+            samples: pic.book.dca.samples,
+            samplesNeeded: DCA_MIN_SAMPLES,
+          }
+        : null,
     agents: pic.book.agents.map((f) => ({
       agent: f.agent,
       accountId: f.accountId,
@@ -126,7 +139,7 @@ cfoRoutes.post("/drill", async (c) => {
 
 /**
  * A person proposes a move (operator); it goes through the same guardrails as the CFO's own.
- * { "action": "stake" | "unstake" | "top_up" | "sweep", "amount_hbar": 3 | "all", "agent"?: "desk.autark.eth", "reason"?: "..." }
+ * { "action": "buy" | "stake" | "unstake" | "top_up" | "sweep", "amount_hbar": 3 | "all", "agent"?: "desk.autark.eth", "reason"?: "..." }
  */
 cfoRoutes.post("/propose", async (c) => {
   const denied = requireOperator(c);
@@ -136,9 +149,9 @@ cfoRoutes.post("/propose", async (c) => {
   const amt = typeof b.amount_hbar === "number" && b.amount_hbar > 0 ? tinybars(b.amount_hbar) : null;
   let action: Action;
   if (b.action === "unstake") action = { kind: "unstake", amount: b.amount_hbar === "all" || amt === null ? "all" : amt };
-  else if (b.action === "stake" && amt) action = { kind: "stake", amount: amt };
+  else if ((b.action === "stake" || b.action === "buy") && amt) action = { kind: b.action, amount: amt };
   else if ((b.action === "top_up" || b.action === "sweep") && amt && b.agent) action = { kind: b.action, agent: b.agent, amount: amt };
-  else return c.json({ error: "need action (stake | unstake | top_up | sweep), amount_hbar, and agent for top_up / sweep" }, 400);
+  else return c.json({ error: "need action (buy | stake | unstake | top_up | sweep), amount_hbar, and agent for top_up / sweep" }, 400);
   try {
     const d = await propose(action, (b.reason ?? "manual proposal").slice(0, 200), decidedBy(c, b.by, "admin"));
     cached = null;

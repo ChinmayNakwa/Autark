@@ -6,6 +6,7 @@ import {
   PrecheckStatusError,
   PrivateKey,
   ReceiptStatusError,
+  TokenAssociateTransaction,
   TransactionId,
   TransferTransaction,
 } from "@hiero-ledger/sdk";
@@ -72,6 +73,32 @@ export type TransferOutcome =
   | { outcome: "settled"; transactionId: string }
   | { outcome: "failed"; transactionId: string | null; reason: string }
   | { outcome: "unknown"; transactionId: string; reason: string };
+
+/**
+ * Lets an account hold a token. Agent accounts are created without free associations, so their first buy of a token
+ * needs this; the account itself pays the network fee.
+ */
+export async function ensureTokenAssociated(accountId: string, key: PrivateKey, tokenId: string): Promise<string | null> {
+  const get = async (path: string) => {
+    const res = await fetch(`${config.hedera.mirrorUrl}/accounts/${accountId}${path}`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`mirror node answered ${res.status}`);
+    return (await res.json()) as any;
+  };
+  const [account, tokens] = await Promise.all([get("?transactions=false"), get(`/tokens?token.id=${tokenId}`)]);
+  if (tokens?.tokens?.length || account?.max_automatic_token_associations === -1) return null;
+  const c = Client.forName(config.hedera.network);
+  c.setOperator(AccountId.fromString(accountId), key);
+  try {
+    const res = await new TokenAssociateTransaction().setAccountId(accountId).setTokenIds([tokenId]).execute(c);
+    await res.getReceipt(c);
+    return res.transactionId.toString();
+  } catch (err: any) {
+    if (String(err?.message ?? err).includes("TOKEN_ALREADY_ASSOCIATED")) return null;
+    throw err;
+  } finally {
+    c.close();
+  }
+}
 
 /**
  * Moves `amount` base units of the payment asset from an account the server holds the key of to `to` (a 0.0.x id or

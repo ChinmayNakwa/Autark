@@ -160,6 +160,20 @@ Deep dives: [`docs/CFO.md`](docs/CFO.md) · [`docs/ENS_WATCHER.md`](docs/ENS_WAT
 
 ---
 
+## How the agent decides
+
+The CFO (`cfo.autark.eth`) is the agent that moves money in DeFi on Hedera testnet:
+
+1. **Reads** each agent's books from HCS and buys market data from another agent over x402.
+2. **Checks** the venue: independent price sources must agree, or the circuit breaker blocks buying and exits staking without waiting for a model.
+3. **Proposes** one action with a written reason: an LLM picks hold, buy (smart DCA), stake, unstake or an agent top-up. For DCA it weighs SAUCE's price against its recent average and its volatility, and chooses whether to buy, how much, or wait. If the model fails, fixed rules decide.
+4. **Enforces** limits in code: per-move and daily caps, a gas reserve, a cooldown, and a person's approval for large moves.
+5. **Records** the inputs, reason, verdict and transactions on its HCS topic.
+
+**Users get this too, as their firm's savings:** on My firm, each user sets a share of their agents' earnings to save, and their own agent decides whether to buy SAUCE or HLQT (the user's pick), how much, or wait, with their own wallet and limits, when they ask.
+
+Details and limits: [`docs/CFO.md`](docs/CFO.md).
+
 ## Economics (Export Desk)
 
 | | Tinybars (HBAR 8 dp) | Notes |

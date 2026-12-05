@@ -645,7 +645,7 @@ export interface CfoVenueHealth {
 }
 
 export interface CfoAction {
-  kind: "hold" | "stake" | "unstake" | "top_up" | "sweep";
+  kind: "hold" | "buy" | "stake" | "unstake" | "top_up" | "sweep";
   /** Tinybars as a string, or "all" for a full unstake. */
   amount?: string;
   agent?: string;
@@ -684,7 +684,8 @@ export interface CfoView {
   auditExplorer: string | null;
   ledger: { source: "hcs" | "local"; topic: string | null; lastSequence: number | null; events: number; untrusted: number };
   data: CfoDataReceipt;
-  positions: { liquidHbar: number; stakedHbar: number; xsauce: number; sauceValue: number; valuedBy: "v2" | "v1" | "unknown" | "none" };
+  positions: { liquidHbar: number; stakedHbar: number; xsauce: number; sauceValue: number; valuedBy: "v2" | "v1" | "unknown" | "none"; dcaSauce: number };
+  dca: { maxBuyHbar: number; dailyBudgetHbar: number; boughtTodayHbar: number; vsAveragePct: number | null; volatilityPct: number | null; samples: number; samplesNeeded: number } | null;
   agents: {
     agent: string;
     accountId: string;
@@ -843,4 +844,39 @@ export interface FirmView {
   }[];
   advice: { level: "warn" | "info"; listingId: string | null; text: string }[];
   limits: { dailyLimit: string | null; lowBalance: string | null; spentToday: string; platform: { limit: string; windowMinutes: number } };
+}
+
+export interface DcaDecision {
+  id: number;
+  ts: string;
+  token: string;
+  kind: "buy" | "hold" | "sell";
+  source: string;
+  /** Tinybars for a buy; the token's base units for a sale. */
+  amount: string;
+  reason: string;
+  status: "running" | "executed" | "held" | "refused" | "failed";
+  note: string | null;
+  steps: { step: string; hash: string; url: string }[];
+  hcs_sequence: number | null;
+}
+
+export interface DcaView {
+  available: boolean;
+  token: string;
+  tokens: string[];
+  accountId: string | null;
+  walletHbar: number | null;
+  held: number;
+  price: number | null;
+  safe: boolean;
+  safety: string;
+  vsAveragePct: number | null;
+  volatilityPct: number | null;
+  samples: number;
+  samplesNeeded: number;
+  savings: { days: number; earnedHbar: number; setAsideHbar: number; savedHbar: number; availableHbar: number };
+  settings: { maxBuyHbar: number; sharePct: number };
+  ceiling: { minBuyHbar: number; maxBuyHbar: number };
+  decisions: DcaDecision[];
 }

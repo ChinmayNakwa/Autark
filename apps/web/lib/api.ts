@@ -181,6 +181,10 @@ export function startRun(body: {
 /** The signed-in wallet's own limits, in base units; null clears one. */
 export const saveLimits = (body: { dailyLimit: string | null; lowBalance: string | null }) => send<{ ok: true }>("PUT", "/registry/mine/firm/limits", body);
 
+export const saveDcaSettings = (body: { maxBuyHbar: number; sharePct: number }) => send<{ ok: true }>("PUT", "/registry/mine/dca/settings", body);
+export const decideDca = (token: string) => send<import("./types").DcaDecision>("POST", `/registry/mine/dca/decide?token=${encodeURIComponent(token)}`);
+export const sellDca = (token: string) => send<import("./types").DcaDecision>("POST", `/registry/mine/dca/sell?token=${encodeURIComponent(token)}`);
+
 /** Approving applies the change at once; it moves no money. */
 export const decideProposal = (id: number, decision: "approve" | "reject") => send<{ ok: true }>("POST", `/registry/mine/firm/proposals/${id}/${decision}`);
 export const setListingPaused = (id: string, paused: boolean) => send<{ ok: true }>("POST", `/registry/mine/firm/listings/${encodeURIComponent(id)}/${paused ? "pause" : "resume"}`);

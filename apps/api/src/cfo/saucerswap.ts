@@ -1,6 +1,6 @@
 import { concat, encodeFunctionData, numberToHex, parseAbi, type Address, type Hex } from "viem";
 import { ensureAllowance, send, tokenBalance, type TxStep } from "./bonzo.js";
-import { cfoAccount, publicClient, tinybarsToWei } from "./evm.js";
+import { cfoSigner, publicClient, type Signer, tinybarsToWei } from "./evm.js";
 
 /**
  * SaucerSwap on Hedera testnet: V2 swaps between HBAR and SAUCE, and single-sided staking of SAUCE into xSAUCE
@@ -46,23 +46,23 @@ const mothershipAbi = parseAbi([
 export const path = (from: Address, to: Address, fee = SAUCER.fee): Hex => concat([from, numberToHex(fee, { size: 3 }), to]);
 
 /** SAUCE out for `tinybars` of HBAR in, from the on-chain quoter (no transaction). */
-export async function quoteHbarToSauce(tinybars: bigint): Promise<bigint> {
+export async function quoteHbarToSauce(tinybars: bigint, token: Address = SAUCER.sauce): Promise<bigint> {
   const { result } = await publicClient().simulateContract({
     address: SAUCER.quoter,
     abi: quoterAbi,
     functionName: "quoteExactInput",
-    args: [path(SAUCER.whbar, SAUCER.sauce), tinybars],
+    args: [path(SAUCER.whbar, token), tinybars],
   });
   return result[0];
 }
 
 /** SAUCE out for `tinybars` of HBAR in at the V1 pool (a read, no transaction). */
-export async function quoteHbarToSauceV1(tinybars: bigint): Promise<bigint> {
+export async function quoteHbarToSauceV1(tinybars: bigint, token: Address = SAUCER.sauce): Promise<bigint> {
   const amounts = await publicClient().readContract({
     address: SAUCER.routerV1,
     abi: routerV1Abi,
     functionName: "getAmountsOut",
-    args: [tinybars, [SAUCER.whbar, SAUCER.sauce]],
+    args: [tinybars, [SAUCER.whbar, token]],
   });
   return amounts[amounts.length - 1];
 }
@@ -79,12 +79,12 @@ export async function quoteSauceToHbarV1(sauce: bigint): Promise<bigint> {
 }
 
 /** Tinybars out for `sauce` (6 decimals) in. */
-export async function quoteSauceToHbar(sauce: bigint): Promise<bigint> {
+export async function quoteSauceToHbar(sauce: bigint, token: Address = SAUCER.sauce): Promise<bigint> {
   const { result } = await publicClient().simulateContract({
     address: SAUCER.quoter,
     abi: quoterAbi,
     functionName: "quoteExactInput",
-    args: [path(SAUCER.sauce, SAUCER.whbar), sauce],
+    args: [path(token, SAUCER.whbar), sauce],
   });
   return result[0];
 }
@@ -98,31 +98,31 @@ export async function xsauceToSauce(xsauce: bigint): Promise<bigint> {
 const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 600);
 
 /** Swaps `tinybars` of HBAR for SAUCE (at least `minOut`). */
-export async function swapHbarForSauce(tinybars: bigint, minOut: bigint): Promise<TxStep> {
-  const me = cfoAccount().address;
+export async function swapHbarForSauce(tinybars: bigint, minOut: bigint, signer: Signer = cfoSigner(), token: Address = SAUCER.sauce, symbol = "SAUCE"): Promise<TxStep> {
+  const me = signer.account.address;
   const swap = encodeFunctionData({
     abi: routerAbi,
     functionName: "exactInput",
-    args: [{ path: path(SAUCER.whbar, SAUCER.sauce), recipient: me, deadline: deadline(), amountIn: tinybars, amountOutMinimum: minOut }],
+    args: [{ path: path(SAUCER.whbar, token), recipient: me, deadline: deadline(), amountIn: tinybars, amountOutMinimum: minOut }],
   });
   const refund = encodeFunctionData({ abi: routerAbi, functionName: "refundETH" });
   const data = encodeFunctionData({ abi: routerAbi, functionName: "multicall", args: [[swap, refund]] });
-  return send("swap HBAR→SAUCE", SAUCER.router, data, tinybarsToWei(tinybars));
+  return send(`swap HBAR→${symbol}`, SAUCER.router, data, tinybarsToWei(tinybars), signer);
 }
 
 /** Swaps `sauce` for HBAR (at least `minOut` tinybars), unwrapped straight to the CFO's account. */
-export async function swapSauceForHbar(sauce: bigint, minOut: bigint): Promise<TxStep[]> {
-  const me = cfoAccount().address;
+export async function swapSauceForHbar(sauce: bigint, minOut: bigint, signer: Signer = cfoSigner(), token: Address = SAUCER.sauce, symbol = "SAUCE"): Promise<TxStep[]> {
+  const me = signer.account.address;
   const steps: TxStep[] = [];
-  await ensureAllowance(SAUCER.sauce, SAUCER.router, sauce, steps, "approve router (SAUCE)");
+  await ensureAllowance(token, SAUCER.router, sauce, steps, `approve router (${symbol})`, signer);
   // The router receives the WHBAR and unwraps it to us in the same call (SaucerSwap's documented pattern).
   const swap = encodeFunctionData({
     abi: routerAbi,
     functionName: "exactInput",
-    args: [{ path: path(SAUCER.sauce, SAUCER.whbar), recipient: SAUCER.router, deadline: deadline(), amountIn: sauce, amountOutMinimum: minOut }],
+    args: [{ path: path(token, SAUCER.whbar), recipient: SAUCER.router, deadline: deadline(), amountIn: sauce, amountOutMinimum: minOut }],
   });
   const unwrap = encodeFunctionData({ abi: routerAbi, functionName: "unwrapWHBAR", args: [minOut, me] });
-  steps.push(await send("swap SAUCE→HBAR", SAUCER.router, encodeFunctionData({ abi: routerAbi, functionName: "multicall", args: [[swap, unwrap]] })));
+  steps.push(await send(`swap ${symbol}→HBAR`, SAUCER.router, encodeFunctionData({ abi: routerAbi, functionName: "multicall", args: [[swap, unwrap]] }), 0n, signer));
   return steps;
 }
 

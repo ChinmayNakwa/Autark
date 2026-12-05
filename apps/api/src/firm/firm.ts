@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import { db } from "../db.js";
 import { listHostedFor } from "../hosted/agents.js";
 import { isMcpService } from "../mcpseller/servers.js";
+import { dcaSpentSince } from "../dca/store.js";
 import { listByOwner, spentSince } from "../registry/store.js";
 import { DAY_MS, getLimits } from "../x402/userCap.js";
 
@@ -143,7 +144,7 @@ export async function firmFor(user: string, deps: { balance?: (a: string) => Pro
     limits: {
       dailyLimit: limits.dailyLimit?.toString() ?? null,
       lowBalance: limits.lowBalance?.toString() ?? null,
-      spentToday: (account ? spentSince(new Date(now - DAY_MS).toISOString(), account) : 0n).toString(),
+      spentToday: (account ? spentSince(new Date(now - DAY_MS).toISOString(), account) + dcaSpentSince(new Date(now - DAY_MS).toISOString(), account) : 0n).toString(),
       platform: { limit: config.spendCap.limit.toString(), windowMinutes: Math.round(config.spendCap.windowMs / 60_000) },
     },
     listings: listings.map((l) => ({ ...l, price: l.price.toString(), earned: l.earned.toString(), cost: l.cost.toString() })),

@@ -2,6 +2,7 @@ import { type CapReservation, SpendCap, fromUnits } from "@autark/core";
 import { Mutex } from "async-mutex";
 import { ASSET_DECIMALS, config } from "../config.js";
 import { db } from "../db.js";
+import { dcaSpentSince } from "../dca/store.js";
 import { spentSince } from "../registry/store.js";
 
 /**
@@ -48,7 +49,9 @@ class UserSpendCap extends SpendCap {
   ) {
     const spent = (since: string, buyer?: string) => spentSince(since, buyer);
     super(config.spendCap.limit, config.spendCap.windowMs, spent, wallet.toLowerCase(), ASSET_DECIMALS);
-    this.day = new SpendCap(0n, DAY_MS, spent, wallet.toLowerCase(), ASSET_DECIMALS);
+    // The user's own daily limit covers everything their wallet spends, DCA buys included.
+    const all = (since: string, buyer?: string) => spentSince(since, buyer) + dcaSpentSince(since, buyer);
+    this.day = new SpendCap(0n, DAY_MS, all, wallet.toLowerCase(), ASSET_DECIMALS);
   }
 
   override reserve(amount: bigint, now = Date.now()): Promise<CapReservation | null> {

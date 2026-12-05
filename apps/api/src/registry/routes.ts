@@ -15,6 +15,7 @@ import { hostedRoutes } from "../hosted/routes.js";
 import { collectSales, sellerPorts } from "../sellers/supervisor.js";
 import { firmFor } from "../firm/firm.js";
 import { listActivity, logActivity, pendingProposals, refreshProposals } from "../firm/proposals.js";
+import { dcaRoutes } from "../dca/routes.js";
 import { firmRoutes } from "../firm/routes.js";
 import { setLimits } from "../x402/userCap.js";
 import { stakeRoutes } from "../stake/routes.js";
@@ -211,6 +212,7 @@ registry.put("/mine/firm/limits", bodyLimit({ maxSize: 1024, onError: (c) => c.j
 });
 
 registry.route("/mine/firm", firmRoutes);
+registry.route("/mine/dca", dcaRoutes);
 registry.route("/mine/llm-agents", hostedRoutes);
 registry.route("/mine/mcp-servers", mcpSellerRoutes);
 registry.route("/mine/chains", chainRoutes);

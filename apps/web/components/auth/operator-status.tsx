@@ -9,7 +9,7 @@ export function OperatorStatus() {
   if (loading) return null;
   return (
     <span className="text-xs text-muted-foreground" title={address ?? undefined}>
-      {operator ? `Owner ${short(address!)}` : "Our own fleet, running live. View only."}
+      {operator ? `Owner ${short(address!)}` : "Autark's own fleet, live. Not your data. View only."}
     </span>
   );
 }

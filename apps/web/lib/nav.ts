@@ -4,7 +4,7 @@ export type NavItem = { href: string; label: string };
 export type NavSection = { label: string; items: NavItem[] };
 
 export const NAV_SECTIONS: NavSection[] = [
-  // The signed-in user's own firm. Ours is under "Live example".
+  // The signed-in user's own firm. Autark's own is under "Autark's fleet".
   { label: "My firm", items: [{ href: "/firm", label: "My firm" }] },
   { label: "Marketplace", items: [{ href: "/marketplace", label: "Marketplace" }] },
   {
@@ -23,7 +23,7 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    label: "Live example",
+    label: "Autark's fleet",
     items: [
       { href: "/desk", label: "Export Desk" },
       { href: "/fleet", label: "Fleet" },

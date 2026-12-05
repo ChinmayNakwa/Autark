@@ -2,6 +2,7 @@ import { config } from "../config.js";
 import { bonzoPreflight, readBonzoReserve } from "./bonzo.js";
 import { cfoAccount, publicClient, WEI_PER_TINYBAR } from "./evm.js";
 import type { MarketSnapshot } from "./model.js";
+import { dcaSauce } from "./store.js";
 import { quoteHbarToSauce, quoteHbarToSauceV1, quoteSauceToHbar, quoteSauceToHbarV1, SAUCE_DECIMALS, sauceBalance, saucerStats, xsauceBalance, xsauceToSauce } from "./saucerswap.js";
 
 /**
@@ -65,9 +66,20 @@ export async function readMarket(opts: { preflight?: boolean } = {}): Promise<Ma
   };
 }
 
+/** Just the two on-chain prices of one token, in HBAR per token: what a DCA buy needs. */
+export async function readTokenPrices(token: `0x${string}`, decimals: number): Promise<MarketSnapshot["hbarPerSauce"]> {
+  const ONE_HBAR = 100_000_000n;
+  const [v2, v1] = await Promise.all([orNull(quoteHbarToSauce(ONE_HBAR, token)), orNull(quoteHbarToSauceV1(ONE_HBAR, token))]);
+  const mid = (out: bigint | null) => (out && out > 0n ? 1 / (Number(out) / 10 ** decimals / 0.997) : null);
+  return { v2: mid(v2), v1: mid(v1) };
+}
+
 export interface Positions {
   cfoHbar: bigint;
+  /** Loose SAUCE that is not a DCA holding. */
   sauce: bigint;
+  /** SAUCE held from DCA buys. */
+  dcaSauce: bigint;
   xsauce: bigint;
   /** SAUCE the xSAUCE is worth, plus loose SAUCE. */
   sauceValue: bigint;
@@ -80,13 +92,16 @@ export interface Positions {
 export async function readPositions(): Promise<Positions> {
   const me = cfoAccount().address;
   const [wei, sauce, xsauce] = await Promise.all([publicClient().getBalance({ address: me }), sauceBalance(me), xsauceBalance(me)]);
-  const inSauce = (await xsauceToSauce(xsauce)) + sauce;
+  // SAUCE bought by DCA is a holding, not a staked position: the breaker and "unstake" leave it alone.
+  const bought = dcaSauce();
+  const held = bought < sauce ? bought : sauce;
+  const inSauce = (await xsauceToSauce(xsauce)) + sauce - held;
   const cfoHbar = wei / WEI_PER_TINYBAR;
-  if (inSauce === 0n) return { cfoHbar, sauce, xsauce, sauceValue: 0n, stakedHbar: 0n, valuedBy: "none" };
+  if (inSauce === 0n) return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: 0n, stakedHbar: 0n, valuedBy: "none" };
   // A position must never read as zero because a quote failed: the circuit breaker would think nothing is at risk.
   const v2 = await orNull(quoteSauceToHbar(inSauce));
-  if (v2 !== null && v2 > 0n) return { cfoHbar, sauce, xsauce, sauceValue: inSauce, stakedHbar: v2, valuedBy: "v2" };
+  if (v2 !== null && v2 > 0n) return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: v2, valuedBy: "v2" };
   const v1 = await orNull(quoteSauceToHbarV1(inSauce));
-  if (v1 !== null && v1 > 0n) return { cfoHbar, sauce, xsauce, sauceValue: inSauce, stakedHbar: v1, valuedBy: "v1" };
-  return { cfoHbar, sauce, xsauce, sauceValue: inSauce, stakedHbar: 1n, valuedBy: "unknown" };
+  if (v1 !== null && v1 > 0n) return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: v1, valuedBy: "v1" };
+  return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: 1n, valuedBy: "unknown" };
 }

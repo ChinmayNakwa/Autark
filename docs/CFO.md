@@ -2,10 +2,11 @@
 
 `cfo.autark.eth` manages the Autark fleet's reserve on Hedera testnet, in its own account `0.0.11710379`.
 
-It has three jobs, in this order:
+It has four jobs, in this order:
 1. Keep every agent funded.
 2. Never put the reserve into a venue that looks unsafe.
 3. Earn yield on money that is truly idle, but only when the yield is worth the network fees.
+4. When smart DCA is on (`CFO_DCA=1`), buy SAUCE with idle HBAR in small pieces, choosing when and how much.
 
 An LLM proposes each move. Code enforces the limits, large moves wait for a person, and every decision is published on HCS.
 
@@ -33,7 +34,7 @@ Page: `/cfo` in the web app. API: `/registry/cfo`.
    - The xSAUCE ratio fell. It only ever rises, so a fall means the vault lost SAUCE.
 
    A missing source makes the venue `degraded`: no new money goes in, but there's no forced exit. Bonzo is `unsafe` unless its pool is live, its oracle answers, and a simulated deposit from the CFO goes through.
-3. **Proposal.** The facts and a rule-based baseline go to the LLM, which picks one action from a fixed list and writes down why. The actions are: hold, stake, unstake, top up an agent, and sweep an agent's surplus. A reply outside that list, or no reply, falls back to the rule baseline, and the decision says so.
+3. **Proposal.** The facts and a rule-based baseline go to the LLM, which picks one action from a fixed list and writes down why. The actions are: hold (also how it waits), buy, stake, unstake, top up an agent, and sweep an agent's surplus. A reply outside that list, or no reply, falls back to the rule baseline, and the decision says so.
 4. **Safety does not wait for a model.** If xSAUCE is `unsafe` and money is staked, the exit is decided by code.
 5. **Guardrails** (`model.ts` `checkAction`, all unit-tested):
 
@@ -54,6 +55,20 @@ Page: `/cfo` in the web app. API: `/registry/cfo`.
    An approved move is checked again against fresh prices before anything is sent. Only one move waits for a person at a time; a new one that would need approval is refused and names the waiting one. A move left waiting longer than its time limit expires and can no longer be approved.
 6. **Execution.** Every contract call is simulated (gas estimate) first. A call that would revert is never sent, so a refused move costs nothing. The gas limit is the estimate plus 20%, because Hedera charges at least 80% of the limit. If a move fails halfway (the swap went through, the stake did not), the decision keeps every transaction that was sent, and the cooldown still applies. A move cut off by a server restart is marked failed on the next start, with a pointer to its transactions.
 7. **Audit.** Every decision is published to the CFO's own HCS topic `0.0.11743169`: its inputs, the proposal, the guardrails' verdict, the transactions, and who approved it. Only the operator's key can submit to that topic.
+
+## Smart DCA
+
+On every decision the CFO compares SAUCE's price with its earlier looks (kept for 7 days, at least 5 minutes apart) and measures how much it typically moves between looks. The LLM sees both numbers, the budget left and the fee, and chooses to buy, how much, or to wait. Without a model, the rule baseline waits when the price is more than 2% above average, buys the full size when it is more than 2% below, half otherwise, and halves again when a typical move is above 5%.
+
+Code refuses a buy unless all of these hold: DCA is on, at least 3 earlier looks exist, the prices pass the circuit breaker, no agent needs money, the amount is within `CFO_DCA_MAX_HBAR` (default 1) and the 24 h total within `CFO_DCA_DAILY_HBAR` (default 3), and the gas reserve stays untouched. The cooldown and approval line apply as for any move. SAUCE it buys is kept apart: staking and unstaking never move it.
+
+A buy is one swap: on 2026-12-06 its fee was estimated at about 0.44 testnet HBAR for a 1 HBAR buy, far more than so small a buy is likely to gain. This shows the decision, not a profit.
+
+## Smart DCA for users: the firm's savings
+
+Every signed-in user gets the same thing on **My firm**, with their own agent wallet's HBAR, into SAUCE or HLQT: the two testnet tokens whose V1 and V2 pool prices are close enough to cross-check (`apps/api/src/dca/tokens.ts`). It needs no server setting beyond HBAR payments on testnet. It is the savings side of their firm: they set a share of their listings' earnings (default 20%), and DCA may spend only that share of the last 30 days' earnings, less what it already put into coins. Their own purchases do not count as earnings. Their agent decides only when they press **Decide now**, using their saved model or the platform's. A buy is 0.1 to 5 HBAR (default at most 1), at most 20 HBAR in 24 h, and their daily spending limit covers these buys too. Earnings are paid to the user's own wallet, so the buy is paid from the agent wallet and earnings set only how much it may be. They can sell each token back to HBAR and withdraw it as usual. The server records both prices every 10 minutes, so a new user does not wait for history.
+
+A user's buy is checked against the token's two on-chain pools and sudden price moves. It does not use the HBAR/USD comparison, which only the treasury's staking venue needs. Each decision and its reason goes to the same HCS topic as `kind: "user-dca"`, under the agent wallet's account id.
 
 ## What testnet showed (2026-12-05)
 

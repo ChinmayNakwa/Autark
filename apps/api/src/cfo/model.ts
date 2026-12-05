@@ -199,11 +199,12 @@ export function assessBonzo(s: MarketSnapshot): VenueHealth {
 export type Action =
   | { kind: "hold" }
   | { kind: "stake"; amount: bigint }
+  | { kind: "buy"; amount: bigint }
   | { kind: "unstake"; amount: bigint | "all" }
   | { kind: "top_up"; agent: string; amount: bigint }
   | { kind: "sweep"; agent: string; amount: bigint };
 
-export const ACTION_KINDS = ["hold", "stake", "unstake", "top_up", "sweep"] as const;
+export const ACTION_KINDS = ["hold", "buy", "stake", "unstake", "top_up", "sweep"] as const;
 
 export interface Policy {
   maxMove: bigint;
@@ -225,6 +226,60 @@ export interface Policy {
   /** An agent never drops below this through a sweep. */
   agentFloor: bigint;
   maxSlippageBps: number;
+  /** Smart DCA: buying SAUCE with idle HBAR in small, timed pieces. Absent while it is off. */
+  dca?: { maxBuy: bigint; dailyBudget: bigint };
+}
+
+/** One look at the SAUCE price, kept so a buy can be sized against recent history. */
+export interface PriceSample {
+  ts: number;
+  price: number;
+}
+
+export interface DcaSignal {
+  /** Earlier looks the comparison rests on. */
+  samples: number;
+  /** Today's price against their average: negative is cheaper than usual. */
+  vsAveragePct: number | null;
+  /** Typical move between two looks. */
+  volatilityPct: number | null;
+  boughtToday: bigint;
+}
+
+export const DCA_MIN_SAMPLES = 3;
+/** How far from its average the price must be to count as cheap or dear, and how large a typical move counts as choppy. */
+export const DCA_BAND_PCT = 2;
+export const DCA_CHOPPY_PCT = 5;
+
+export function dcaSignal(history: PriceSample[], price: number | null, boughtToday: bigint): DcaSignal {
+  const past = history.map((s) => s.price).filter((x) => x > 0);
+  if (price === null || price <= 0 || !past.length) return { samples: past.length, vsAveragePct: null, volatilityPct: null, boughtToday };
+  const avg = past.reduce((a, b) => a + b, 0) / past.length;
+  const series = [...past, price];
+  const moves = series.slice(1).map((x, i) => (x / series[i] - 1) * 100);
+  const volatility = Math.sqrt(moves.reduce((a, m) => a + m * m, 0) / moves.length);
+  return { samples: past.length, vsAveragePct: (price / avg - 1) * 100, volatilityPct: volatility, boughtToday };
+}
+
+/**
+ * The rule version of smart DCA: wait when SAUCE is dearer than usual, buy the full size when it is cheaper, half
+ * otherwise, and halve again in a choppy market. Returns the amount (0 = wait) and why.
+ */
+export function dcaRule(book: Book, p: Policy): { amount: bigint; reason: string } | null {
+  const s = book.dca;
+  if (!p.dca || !s) return null;
+  const wait = (reason: string) => ({ amount: 0n, reason: `DCA waits: ${reason}` });
+  if (s.samples < DCA_MIN_SAMPLES || s.vsAveragePct === null) return wait(`only ${s.samples} of ${DCA_MIN_SAMPLES} earlier price looks`);
+  const vs = `SAUCE is ${Math.abs(s.vsAveragePct).toFixed(2)}% ${s.vsAveragePct < 0 ? "below" : "above"} its recent average`;
+  if (s.vsAveragePct > DCA_BAND_PCT) return wait(vs);
+  let amount = s.vsAveragePct < -DCA_BAND_PCT ? p.dca.maxBuy : p.dca.maxBuy / 2n;
+  const choppy = (s.volatilityPct ?? 0) > DCA_CHOPPY_PCT;
+  if (choppy) amount /= 2n;
+  const left = p.dca.dailyBudget - s.boughtToday;
+  const idle = book.cfoHbar - p.gasReserve - p.gasPerCall;
+  for (const cap of [left, idle, p.maxMove]) if (amount > cap) amount = cap;
+  if (amount <= 0n) return wait(left <= 0n ? "today's budget is spent" : "no HBAR is idle above the reserve");
+  return { amount, reason: `DCA buys ${fmt(amount)} of SAUCE: ${vs}${choppy ? `, in a choppy market (${s.volatilityPct!.toFixed(1)}% a look), so half size` : ""}` };
 }
 
 export interface Book {
@@ -233,6 +288,7 @@ export interface Book {
   /** What its xSAUCE is worth in HBAR right now. */
   stakedHbar: bigint;
   agents: AgentForecast[];
+  dca?: DcaSignal;
 }
 
 export interface Verdict {
@@ -273,6 +329,21 @@ export function checkAction(
   }
 
   switch (a.kind) {
+    case "buy": {
+      if (!p.dca || !book.dca) {
+        reasons.push("smart DCA is off (CFO_DCA=1 turns it on)");
+        break;
+      }
+      if (ctx.xsauce.state !== "ok") reasons.push(`SAUCE prices are ${ctx.xsauce.state}: ${ctx.xsauce.reasons.join("; ")}`);
+      if (book.dca.samples < DCA_MIN_SAMPLES) reasons.push(`only ${book.dca.samples} of ${DCA_MIN_SAMPLES} earlier price looks to judge the price by`);
+      if (amount > p.dca.maxBuy) reasons.push(`${fmt(amount)} is above the per-buy limit of ${fmt(p.dca.maxBuy)}`);
+      if (book.dca.boughtToday + amount > p.dca.dailyBudget) reasons.push(`${fmt(book.dca.boughtToday)} bought in 24 h; this would pass the ${fmt(p.dca.dailyBudget)} daily budget`);
+      const needy = book.agents.find((f) => topUpNeed(f, p) > 0n);
+      if (needy) reasons.push(`${needy.agent} needs money first`);
+      const after = book.cfoHbar - amount - p.gasPerCall;
+      if (after < p.gasReserve) reasons.push(`would leave ${fmt(after)} liquid, under the ${fmt(p.gasReserve)} reserve`);
+      break;
+    }
     case "stake": {
       if (ctx.xsauce.state !== "ok") reasons.push(`xSAUCE is ${ctx.xsauce.state}: ${ctx.xsauce.reasons.join("; ")}`);
       if (amount < p.minStake) reasons.push(`${fmt(amount)} is below the minimum stake of ${fmt(p.minStake)}`);
@@ -346,6 +417,8 @@ export function ruleDecision(ctx: { book: Book; policy: Policy; xsauce: VenueHea
       }
     }
   }
+  const dca = ctx.xsauce.state === "ok" ? dcaRule(book, p) : null;
+  if (dca && dca.amount > 0n) return { action: { kind: "buy", amount: dca.amount }, reason: dca.reason };
   const idle = book.cfoHbar - p.gasReserve - p.gasPerCall * 2n;
   if (idle >= p.minStake && ctx.xsauce.state === "ok") {
     const amount = idle > p.maxMove ? p.maxMove : idle;
@@ -354,16 +427,18 @@ export function ruleDecision(ctx: { book: Book; policy: Policy; xsauce: VenueHea
     if (y >= cost || !p.requireBreakEven) {
       return { action: { kind: "stake", amount }, reason: `${fmt(idle)} is idle; xSAUCE pays ${ctx.apyPct ?? "?"}% (expected ${fmt(y)} over ${p.horizonDays} days against ${fmt(cost)} of fees)` };
     }
-    return { action: { kind: "hold" }, reason: `${fmt(idle)} is idle, but ${ctx.apyPct ?? "?"}% on it earns ${fmt(y)} over ${p.horizonDays} days, less than the ${fmt(cost)} a round trip costs` };
+    return { action: { kind: "hold" }, reason: `${fmt(idle)} is idle, but ${ctx.apyPct ?? "?"}% on it earns ${fmt(y)} over ${p.horizonDays} days, less than the ${fmt(cost)} a round trip costs${dca ? `. ${dca.reason}` : ""}` };
   }
   if (ctx.xsauce.state !== "ok") return { action: { kind: "hold" }, reason: `xSAUCE is ${ctx.xsauce.state}: ${ctx.xsauce.reasons.join("; ")}` };
-  return { action: { kind: "hold" }, reason: "every agent has runway and nothing idle is worth staking" };
+  return { action: { kind: "hold" }, reason: dca ? `every agent has runway. ${dca.reason}` : "every agent has runway and nothing idle is worth staking" };
 }
 
 export function describe(a: Action): string {
   switch (a.kind) {
     case "hold":
       return "hold";
+    case "buy":
+      return `buy ${fmt(a.amount)} of SAUCE`;
     case "stake":
       return `stake ${fmt(a.amount)} into xSAUCE`;
     case "unstake":
@@ -383,6 +458,8 @@ export function actionJson(a: Action): Record<string, unknown> {
 export function actionFromJson(j: any): Action {
   const big = (v: unknown) => BigInt(String(v));
   switch (j?.kind) {
+    case "buy":
+      return { kind: "buy", amount: big(j.amount) };
     case "stake":
       return { kind: "stake", amount: big(j.amount) };
     case "unstake":

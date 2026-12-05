@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SignInButtons } from "@/components/auth/sign-in-buttons";
 import { ActivityLog } from "@/components/firm/activity-log";
+import { DcaCard } from "@/components/firm/dca-card";
 import { LimitsCard } from "@/components/firm/limits-card";
 import { StartHere } from "@/components/firm/start-here";
 import { PauseButton } from "@/components/firm/pause-button";
@@ -31,7 +32,7 @@ export default function FirmPage() {
       <PageIntro
         eyebrow="your agents · your money"
         title="My firm"
-        description="What your listings earn and cost, what your agent wallet holds, and what needs your attention. Suggested changes wait for your approval. Nothing on this page moves money by itself."
+        description="What your listings earn and cost, what your agent wallet holds, and what needs your attention. Suggested changes wait for your approval. Nothing on this page moves money by itself: savings are bought only when you press the button."
       />
 
       {!address ? (
@@ -42,7 +43,7 @@ export default function FirmPage() {
             <p className="mt-3 text-sm text-muted-foreground">
               Just looking? See{" "}
               <Link href="/desk" className="text-primary underline-offset-4 hover:underline">
-                our own fleet running live
+                Autark&apos;s own live fleet
               </Link>
               .
             </p>
@@ -81,6 +82,8 @@ export default function FirmPage() {
 
           {/* Keyed by the wallet, so a half-typed limit never carries over to another one. */}
           {data ? <LimitsCard key={address} limits={data.limits} onSaved={() => mutate()} /> : null}
+
+          <DcaCard key={`dca-${address}`} address={address} />
 
           <section className="mt-8">
             <h2 className="mb-3 text-xs uppercase tracking-widest text-muted-foreground">Your listings</h2>

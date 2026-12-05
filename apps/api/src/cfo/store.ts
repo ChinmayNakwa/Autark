@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { db } from "../db.js";
 import { operatorConfigured, parsePrivateKey } from "../hedera/operator.js";
 import { log } from "../log.js";
+import type { PriceSample } from "./model.js";
 
 /**
  * The CFO's decision log: every tick's inputs, what was proposed, what the guardrails said and what happened, in
@@ -133,6 +134,37 @@ export function lastMoveMs(): number | null {
   return r?.at ? Date.parse(r.at) : null;
 }
 
+/** HBAR spent on DCA buys since `sinceMs`. A failed buy that sent its swap counts: the money may have gone. */
+export function boughtSince(sinceMs: number): bigint {
+  const rows = db
+    .prepare(
+      `SELECT json_extract(action, '$.amount') AS amount FROM cfo_decisions
+       WHERE json_extract(action, '$.kind') = 'buy' AND updated_at >= ? AND (status IN ('executed', 'running') OR (status = 'failed' AND json_array_length(steps) > 0))`,
+    )
+    .all(new Date(sinceMs).toISOString()) as { amount: string }[];
+  return rows.reduce((sum, r) => sum + BigInt(r.amount), 0n);
+}
+
+/** SAUCE (base units) bought by DCA. It is the CFO's holding, kept apart from what staking moves in and out. */
+export const dcaSauce = (): bigint => BigInt(getState("dca_sauce") ?? "0");
+export const addDcaSauce = (amount: bigint) => setState("dca_sauce", String(dcaSauce() + amount));
+
+const SAMPLES_KEPT = 48;
+const SAMPLE_MAX_AGE_MS = 7 * 24 * 3_600_000;
+
+export function priceHistory(nowMs = Date.now(), key = "sauce_history"): PriceSample[] {
+  const all = JSON.parse(getState(key) ?? "[]") as PriceSample[];
+  return all.filter((s) => nowMs - s.ts <= SAMPLE_MAX_AGE_MS);
+}
+
+/** Looks closer together than `minGapMs` are not recorded: pressing "Decide now" repeatedly is not price history. */
+export function recordPrice(price: number, nowMs = Date.now(), key = "sauce_history", minGapMs = 5 * 60_000) {
+  const history = priceHistory(nowMs, key);
+  const last = history[history.length - 1];
+  if (last && nowMs - last.ts < minGapMs) return;
+  setState(key, JSON.stringify([...history, { ts: nowMs, price }].slice(-SAMPLES_KEPT)));
+}
+
 /** Moves left "running" by a crash or restart: marked failed so they are not mistaken for live ones. Returns their ids. */
 export function failInterrupted(): number[] {
   const rows = db.prepare("SELECT id FROM cfo_decisions WHERE status = 'running'").all() as { id: number }[];
@@ -179,9 +211,24 @@ export function auditMessage(d: DecisionRow): Record<string, unknown> {
     reason: d.reason.slice(0, 300),
     guardrails: d.verdict.reasons.slice(0, 3).map((r) => r.slice(0, 160)),
     txs: d.steps.map((s) => s.hash),
+    ...((d.inputs as any)?.dcaSignal ? { dca: (d.inputs as any).dcaSignal } : {}),
     ...(d.decided_by ? { decidedBy: d.decided_by } : {}),
     ...((d.inputs as any)?.drill ? { drill: (d.inputs as any).drill } : {}),
   };
+}
+
+/** Puts another record on the same audit topic (users' DCA decisions). Returns its sequence number; never throws. */
+export async function publishAudit(message: Record<string, unknown>): Promise<number | null> {
+  const c = auditClient();
+  if (!c) return null;
+  try {
+    const res = await new TopicMessageSubmitTransaction().setTopicId(config.cfo.auditTopic).setMessage(JSON.stringify(message)).execute(c);
+    const receipt = await res.getReceipt(c);
+    return receipt.topicSequenceNumber != null ? Number(receipt.topicSequenceNumber) : null;
+  } catch (err: any) {
+    log("warn", "audit submit failed", { error: String(err?.message ?? err).slice(0, 200) });
+    return null;
+  }
 }
 
 /** Writes a decision's final state to the audit topic and records where it landed. Never throws. */

@@ -64,6 +64,12 @@ function agentKey(user: string): string {
   }
 }
 
+/** The user's agent key, for modules that sign contract calls with it. Never log it or send it anywhere. */
+export const agentSigningKey = (user: string): `0x${string}` => agentKey(user) as `0x${string}`;
+
+/** Runs `fn` with the user's wallet to itself: no withdrawal or other swap of theirs overlaps it. */
+export const withWalletLock = <T>(user: string, fn: () => Promise<T>) => lockFor(user).runExclusive(fn);
+
 const locks = new Map<string, Mutex>();
 const lockFor = (user: string) => locks.get(lower(user)) ?? (locks.set(lower(user), new Mutex()), locks.get(lower(user))!);
 

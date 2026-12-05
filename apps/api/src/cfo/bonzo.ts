@@ -1,5 +1,5 @@
 import { encodeFunctionData, formatUnits, parseAbi, type Address, type Hex } from "viem";
-import { cfoAccount, cfoWallet, hashscanTx, publicClient, tinybarsToWei } from "./evm.js";
+import { cfoAccount, cfoSigner, hashscanTx, publicClient, type Signer, tinybarsToWei } from "./evm.js";
 
 /**
  * Bonzo Lend on Hedera testnet (an Aave v2 fork). The CFO supplies idle HBAR as WHBAR and withdraws it again.
@@ -133,9 +133,8 @@ export const revertReason = (err: any): string => {
  * would revert is never sent, so a refused move costs nothing. Hedera charges at least 80% of the gas limit, so the
  * limit is the estimate plus 20%, never a large fixed number.
  */
-export async function send(step: string, to: Address, data: Hex, value = 0n): Promise<TxStep> {
-  const wallet = cfoWallet();
-  const account = cfoAccount();
+export async function send(step: string, to: Address, data: Hex, value = 0n, signer: Signer = cfoSigner()): Promise<TxStep> {
+  const { wallet, account } = signer;
   const c = publicClient();
   let gas: bigint;
   try {
@@ -181,12 +180,12 @@ export class TxRevertedError extends Error {
 }
 
 /** Approves `spender` once for a large amount, so later moves skip the (expensive) approve call. */
-export async function ensureAllowance(token: Address, spender: Address, amount: bigint, steps: TxStep[], label: string) {
-  const owner = cfoAccount().address;
+export async function ensureAllowance(token: Address, spender: Address, amount: bigint, steps: TxStep[], label: string, signer: Signer = cfoSigner()) {
+  const owner = signer.account.address;
   const current = await publicClient().readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, spender] });
   if (current >= amount) return;
   const big = amount > 10n ** 15n ? amount : 10n ** 15n;
-  steps.push(await send(label, token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [spender, big] })));
+  steps.push(await send(label, token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [spender, big] }), 0n, signer));
 }
 
 export async function tokenBalance(token: Address, owner: Address = cfoAccount().address): Promise<bigint> {

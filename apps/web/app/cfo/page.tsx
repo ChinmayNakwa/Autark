@@ -23,6 +23,8 @@ function describe(a: CfoAction): string {
   switch (a.kind) {
     case "hold":
       return "Hold";
+    case "buy":
+      return `Buy ${tb(a.amount).toFixed(2)} HBAR of SAUCE`;
     case "stake":
       return `Stake ${tb(a.amount).toFixed(2)} HBAR into xSAUCE`;
     case "unstake":
@@ -69,7 +71,7 @@ export default function CfoPage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-10">
       <PageIntro
-        eyebrow="live example · our treasury · smartest defi agent"
+        eyebrow="autark's fleet · live · not your data · smartest defi agent"
         title="CFO"
         description="The fleet's treasury agent. It reads every agent's books from HCS, buys its market data over x402, and keeps each agent funded. Idle money goes into SaucerSwap's xSAUCE only when the yield beats the fees, and a circuit breaker pulls it out when the prices stop making sense. An LLM proposes each move; code enforces the limits, big moves wait for a person, and every decision is published on HCS."
       />
@@ -98,6 +100,8 @@ export default function CfoPage() {
         />
         <Stat label="xSAUCE ratio" value={data?.market.xsauceRatio != null ? data.market.xsauceRatio.toFixed(6) : "—"} hint="SAUCE per xSAUCE" />
       </div>
+
+      {data?.dca ? <Dca d={data.dca} held={data.positions.dcaSauce} /> : null}
 
       <section className="mt-8 grid gap-4 lg:grid-cols-2">
         {data ? <Venue v={data.venues.xsauce} title="xSAUCE (SaucerSwap staking)" note="where idle money goes" /> : null}
@@ -237,6 +241,24 @@ function Header({ data }: { data?: CfoView }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function Dca({ d, held }: { d: NonNullable<CfoView["dca"]>; held: number }) {
+  const price =
+    d.samples < d.samplesNeeded || d.vsAveragePct === null
+      ? `collecting price history (${d.samples} of ${d.samplesNeeded} looks)`
+      : `SAUCE is ${Math.abs(d.vsAveragePct).toFixed(2)}% ${d.vsAveragePct < 0 ? "below" : "above"} its recent average, typical move ${d.volatilityPct?.toFixed(2)}% a look`;
+  return (
+    <div className="mt-4 rounded-xl border border-border bg-card/40 px-4 py-3 text-sm">
+      <div className="text-xs uppercase tracking-widest text-muted-foreground">Smart DCA into SAUCE</div>
+      <p className="mt-1">
+        The agent decides whether to buy, how much, or to wait: {price}.
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Held {held.toFixed(2)} SAUCE · bought {d.boughtTodayHbar.toFixed(2)} of {d.dailyBudgetHbar} HBAR in 24 h · at most {d.maxBuyHbar} HBAR a buy
+      </p>
     </div>
   );
 }

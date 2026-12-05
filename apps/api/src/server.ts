@@ -20,6 +20,7 @@ import { startGovernanceLoop } from "./fleet/loop.js";
 import { getResourceServer } from "./x402/resourceServer.js";
 import { cfoRoutes } from "./cfo/routes.js";
 import { startCfoLoop } from "./cfo/engine.js";
+import { startDca } from "./dca/dca.js";
 
 // SELLER_PROCESSES=on: each seller runs as its own process and this server forwards /sellers/<id>/... to it.
 const remote = config.sellerProcesses
@@ -49,6 +50,7 @@ startEnsWatcher();
 startGovernanceLoop();
 startMcpChecks();
 startCfoLoop();
+startDca();
 
 serve({ fetch: app.fetch, port: config.port }, () => {
   console.log(`Autark API on http://localhost:${config.port}  (public: ${config.publicBaseUrl})`);

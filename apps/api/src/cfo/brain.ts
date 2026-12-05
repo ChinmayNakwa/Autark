@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chat, type ChatMessage } from "../llm.js";
-import { ACTION_KINDS, describe, hbar, tinybars, type Action, type Book, type MarketSnapshot, type Policy, type Proposal, type VenueHealth } from "./model.js";
+import { ACTION_KINDS, DCA_MIN_SAMPLES, describe, hbar, tinybars, type Action, type Book, type MarketSnapshot, type Policy, type Proposal, type VenueHealth } from "./model.js";
 
 /**
  * The CFO's judgement: an LLM reads the facts and picks one action from a fixed menu, with a written reason.
@@ -30,7 +30,10 @@ You manage the fleet's reserve. Your job, in order: (1) no agent runs out of mon
 that looks unsafe, (3) earn yield on money that is truly idle, but only when it is worth the network fees.
 
 Pick exactly ONE action from this menu:
-- "hold": do nothing.
+- "hold": do nothing (also how you wait for a better price).
+- "buy": smart DCA. Swap amount_hbar of idle HBAR to SAUCE on SaucerSwap and keep it. Only when the facts show "dca".
+  You choose whether to buy now, how much (up to the per-buy limit and what is left today), or to wait: buy more when
+  SAUCE is below its recent average, less or nothing when it is above it, and smaller when the market is choppy.
 - "stake": swap amount_hbar of the CFO's HBAR to SAUCE on SaucerSwap and stake it into xSAUCE (yield venue).
 - "unstake": unstake amount_hbar worth (or "all") from xSAUCE and swap back to HBAR.
 - "top_up": send amount_hbar from the CFO to the agent named in "agent".
@@ -52,6 +55,19 @@ export function brainFacts(i: BrainInput) {
       runway_hours: Number.isFinite(f.runwayHours) ? Number(f.runwayHours.toFixed(1)) : "unlimited (no spending in window)",
       reported_status: f.reportedStatus,
     })),
+    ...(p.dca && i.book.dca
+      ? {
+          dca: {
+            max_buy_hbar: hbar(p.dca.maxBuy),
+            left_today_hbar: hbar(p.dca.dailyBudget - i.book.dca.boughtToday),
+            price_vs_recent_average_pct: i.book.dca.vsAveragePct === null ? null : Number(i.book.dca.vsAveragePct.toFixed(2)),
+            volatility_pct_per_look: i.book.dca.volatilityPct === null ? null : Number(i.book.dca.volatilityPct.toFixed(2)),
+            earlier_price_looks: i.book.dca.samples,
+            looks_needed: DCA_MIN_SAMPLES,
+            fee_per_buy_hbar: hbar(p.gasPerCall),
+          },
+        }
+      : {}),
     market: {
       hbar_usd: i.market.hbarUsd,
       hbar_per_sauce: i.market.hbarPerSauce,
@@ -95,6 +111,10 @@ export function parseReply(text: string, i: BrainInput): Proposal | { error: str
       break;
     case "unstake":
       a = { kind: "unstake", amount: amount_hbar === "all" || amount === null ? "all" : amount };
+      break;
+    case "buy":
+      if (amount === null) return { error: "buy without an amount" };
+      a = { kind: "buy", amount };
       break;
     case "stake":
       if (amount === null) return { error: "stake without an amount" };

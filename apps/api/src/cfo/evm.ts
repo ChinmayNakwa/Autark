@@ -41,5 +41,16 @@ export function cfoWallet(): WalletClient {
   return wallet;
 }
 
+/** Who signs and pays for a contract call: the CFO, or a user's agent wallet. */
+export interface Signer {
+  account: PrivateKeyAccount;
+  wallet: WalletClient;
+}
+export const cfoSigner = (): Signer => ({ account: cfoAccount(), wallet: cfoWallet() });
+export function signerFor(privateKey: Hex): Signer {
+  const account = privateKeyToAccount(privateKey);
+  return { account, wallet: createWalletClient({ account, chain: hederaTestnet, transport: http(config.hedera.jsonRpcUrl, { timeout: 60_000 }) }) };
+}
+
 /** A HashScan link for an EVM transaction hash. */
 export const hashscanTx = (hash: string) => `https://hashscan.io/${config.hedera.network}/transaction/${hash}`;
