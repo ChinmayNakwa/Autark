@@ -158,6 +158,25 @@ export const config = {
   travelBriefKey: env("TRAVEL_BRIEF_KEY") as `0x${string}` | "",
   travelBriefAccountId: env("TRAVEL_BRIEF_ACCOUNT_ID"),
   /**
+   * The fleet's spawn / prune loop. Sellers publish their own status from their balance; a name insolvent for
+   * PRUNE_AFTER_MIN is proposed for repointing (or dropping), and a desk with SPAWN_AFTER_JOBS paid jobs since the last
+   * spawn proposal is proposed a funded child. Every proposal waits for a person (the Governance page) before anything
+   * is written. On whenever the ENS watcher is; GOVERNANCE_LOOP=0 turns it off.
+   */
+  fleet: {
+    /** A seller holding less than this (display units of the payment asset) publishes itself insolvent. */
+    sellerFloor: toUnits(env("SELLER_FLOOR", "1")),
+    pruneAfterMin: Number(env("PRUNE_AFTER_MIN", "10")),
+    spawnAfterJobs: Number(env("SPAWN_AFTER_JOBS", "5")),
+    /** Moved from the desk into a new child's account. */
+    spawnSeed: toUnits(env("SPAWN_SEED", "2")),
+    /** The desk must keep at least this after paying the seed. */
+    spawnReserve: toUnits(env("SPAWN_RESERVE", "5")),
+    spawnMax: Number(env("SPAWN_MAX", "2")),
+    proposalTtlHours: Number(env("PROPOSAL_TTL_HOURS", "24")),
+    intervalSec: Number(env("GOVERNANCE_INTERVAL_SEC", "60")),
+  },
+  /**
    * Hedera Consensus Service topic for Export Desk ledger + status events (Most Profitable books).
    * Unset = events stay in SQLite only. Create one with `npx tsx scripts/hcs-topic.ts` from apps/api.
    */

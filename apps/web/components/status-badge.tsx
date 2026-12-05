@@ -20,6 +20,13 @@ const TONE: Record<string, string> = {
   failed: "border-bad/40 bg-bad/10 text-bad",
   expired: "border-border bg-muted/40 text-muted-foreground",
   unsafe: "border-bad/40 bg-bad/10 text-bad",
+  // fleet governance
+  allowed: "border-ok/40 bg-ok/10 text-ok",
+  active: "border-ok/40 bg-ok/10 text-ok",
+  executing: "border-warn/40 bg-warn/10 text-warn",
+  cancelled: "border-border bg-muted/40 text-muted-foreground",
+  insolvent: "border-bad/40 bg-bad/10 text-bad",
+  paused: "border-warn/40 bg-warn/10 text-warn",
 };
 
 export function StatusBadge({

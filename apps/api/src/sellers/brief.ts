@@ -152,6 +152,11 @@ export interface BriefDeps {
   balance: () => Promise<bigint>;
   services: () => ServiceWithReputation[];
   subBudget?: bigint;
+  /**
+   * The ENS name a child desk publishes its books and status under, and keeps its own state for. Leave it out for the
+   * main desk (DESK_AGENT, with its original state).
+   */
+  agent?: string;
 }
 
 let payer: SafePayer | undefined;
@@ -203,6 +208,7 @@ export async function travelBrief(
       ? (maybeDeps as BriefDeps)
       : defaultDeps();
   const subBudget = deps.subBudget ?? BRIEF_SUB_BUDGET;
+  const agent = deps.agent ?? DESK_AGENT;
   let held: bigint;
   try {
     held = await deps.balance();
@@ -213,14 +219,14 @@ export async function travelBrief(
   const all = deps.services();
   const expectedCost = expectedCogs(all, Boolean(input.hindi));
   const typical = expectedCogs(all, false) ?? DESK_SUB_BUDGET;
-  const solvency = evaluateSolvency({ balance: held, expectedCost, typicalCost: typical, apply: true });
+  const solvency = evaluateSolvency({ balance: held, expectedCost, typicalCost: typical, apply: true, agent: deps.agent });
   if (!solvency.ok) {
     // Only the desk's own pause or insolvency is a status. One job turned down while active (no verified suppliers,
     // thin margin) is not: published as "paused" it reached ENS, every payer then refused the name, and with no job
     // completing the desk never published "active" again.
     if (solvency.status !== "active") {
       await publishStatus({
-        agent: DESK_AGENT,
+        agent,
         status: solvency.status,
         runwayHours: solvency.runwayHours,
         balanceUnits: held.toString(),
@@ -286,7 +292,7 @@ export async function travelBrief(
 
   // Public books: revenue (buyer → desk) + each COGS hire, then a status snapshot.
   await publishLedger({
-    agent: DESK_AGENT,
+    agent,
     kind: "revenue",
     amountUnits: solvency.price.toString(),
     counterparty: "buyer",
@@ -295,7 +301,7 @@ export async function travelBrief(
   }).catch(() => {});
   for (const p of paidRows) {
     await publishLedger({
-      agent: DESK_AGENT,
+      agent,
       kind: p.category === "inference" ? "inference" : "cogs",
       amountUnits: p.paid,
       counterparty: p.service,
@@ -310,9 +316,9 @@ export async function travelBrief(
   } catch {
     balanceAfter = held > cost ? held - cost : 0n;
   }
-  const state = refreshAfterJob(balanceAfter, typical);
+  const state = refreshAfterJob(balanceAfter, typical, deps.agent);
   await publishStatus({
-    agent: DESK_AGENT,
+    agent,
     status: state.status,
     runwayHours: runwayHours(balanceAfter, typical),
     balanceUnits: balanceAfter.toString(),

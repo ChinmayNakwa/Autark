@@ -23,6 +23,7 @@ import { CATEGORIES, deleteOwnedService, deleteService, explainRank, getService,
 import { ensStatus, fleetView } from "./ens.js";
 import { watcherView, watchOnce } from "./watcher.js";
 import { deskRoutes } from "../desk/routes.js";
+import { governanceRoutes } from "../fleet/routes.js";
 
 export const registry = new Hono();
 
@@ -46,6 +47,8 @@ registry.post("/ens/watcher/run", async (c) => {
 
 /** Export Desk firm books (Most Profitable): P&L, runway, HCS events. */
 registry.route("/desk", deskRoutes);
+// The fleet's review queue for spawn / prune proposals, and its allowed vs rejected log.
+registry.route("/governance", governanceRoutes);
 
 registry.get("/services", (c) => {
   const { category, maxPrice, sort } = c.req.query();

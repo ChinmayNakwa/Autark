@@ -41,33 +41,52 @@ CREATE TABLE IF NOT EXISTS desk_state (
 );
 `);
 
+// Child desks (spawned under their own names) keep their own state; the main desk keeps the original single row.
+db.exec(`
+CREATE TABLE IF NOT EXISTS desk_agent_state (
+  agent TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'active',
+  price_bps INTEGER NOT NULL DEFAULT 100,
+  updated_at TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+`);
+
 const readRow = db.prepare("SELECT status, price_bps, updated_at, note FROM desk_state WHERE id = 1");
+const readAgentRow = db.prepare("SELECT status, price_bps, updated_at, note FROM desk_agent_state WHERE agent = ?");
+const writeAgentRow = db.prepare(
+  `INSERT INTO desk_agent_state (agent, status, price_bps, updated_at, note) VALUES (@agent, @status, @priceBps, @updatedAt, @note)
+   ON CONFLICT(agent) DO UPDATE SET status = excluded.status, price_bps = excluded.price_bps, updated_at = excluded.updated_at, note = excluded.note`,
+);
 const writeRow = db.prepare(
   `INSERT INTO desk_state (id, status, price_bps, updated_at, note) VALUES (1, @status, @priceBps, @updatedAt, @note)
    ON CONFLICT(id) DO UPDATE SET status = excluded.status, price_bps = excluded.price_bps, updated_at = excluded.updated_at, note = excluded.note`,
 );
 
-export function getDeskState(): DeskState {
-  const row = readRow.get() as { status: AgentStatus; price_bps: number; updated_at: string; note: string } | undefined;
+/** A desk's state. `agent` names a child desk; leave it out for the main desk. */
+export function getDeskState(agent?: string): DeskState {
+  const row = (agent ? readAgentRow.get(agent) : readRow.get()) as { status: AgentStatus; price_bps: number; updated_at: string; note: string } | undefined;
   if (!row) return { ...DEFAULT_STATE };
   return { status: row.status, priceBps: row.price_bps, updatedAt: row.updated_at, note: row.note };
 }
 
-export function setDeskState(partial: Partial<DeskState> & { note?: string }): DeskState {
-  const cur = getDeskState();
+export function setDeskState(partial: Partial<DeskState> & { note?: string }, agent?: string): DeskState {
+  const cur = getDeskState(agent);
   const next: DeskState = {
     status: partial.status ?? cur.status,
     priceBps: partial.priceBps ?? cur.priceBps,
     updatedAt: new Date().toISOString(),
     note: partial.note ?? cur.note,
   };
-  writeRow.run({ status: next.status, priceBps: next.priceBps, updatedAt: next.updatedAt, note: next.note });
+  const row = { status: next.status, priceBps: next.priceBps, updatedAt: next.updatedAt, note: next.note };
+  if (agent) writeAgentRow.run({ agent, ...row });
+  else writeRow.run(row);
   return next;
 }
 
 /** Current charge for one desk job (base × priceBps / 100). */
-export function deskPrice(): bigint {
-  const { priceBps } = getDeskState();
+export function deskPrice(agent?: string): bigint {
+  const { priceBps } = getDeskState(agent);
   return (DESK_BASE_PRICE * BigInt(priceBps)) / 100n;
 }
 
@@ -104,8 +123,10 @@ export function evaluateSolvency(opts: {
   typicalCost?: bigint;
   /** When true, persist reprice/pause into desk_state. */
   apply?: boolean;
+  /** A child desk's name; leave it out for the main desk. */
+  agent?: string;
 }): SolvencyDecision {
-  const state = getDeskState();
+  const state = getDeskState(opts.agent);
   const typical = opts.typicalCost && opts.typicalCost > 0n ? opts.typicalCost : DESK_TYPICAL_COGS;
   const runway = runwayHours(opts.balance, typical);
   let status = state.status;
@@ -123,7 +144,7 @@ export function evaluateSolvency(opts: {
   }
 
   if (opts.apply && (status !== state.status || priceBps !== state.priceBps)) {
-    setDeskState({ status, priceBps, note });
+    setDeskState({ status, priceBps, note }, opts.agent);
   }
 
   const price = (DESK_BASE_PRICE * BigInt(priceBps)) / 100n;
@@ -194,26 +215,27 @@ export function evaluateSolvency(opts: {
 }
 
 /** Recompute status after a completed (or failed) job and optionally mark insolvent. */
-export function refreshAfterJob(balance: bigint, typicalCost: bigint = DESK_TYPICAL_COGS): DeskState {
+export function refreshAfterJob(balance: bigint, typicalCost: bigint = DESK_TYPICAL_COGS, agent?: string): DeskState {
   const typical = typicalCost > 0n ? typicalCost : DESK_TYPICAL_COGS;
   const runway = runwayHours(balance, typical);
-  const cur = getDeskState();
+  const cur = getDeskState(agent);
+  const set = (p: Partial<DeskState>) => setDeskState(p, agent);
 
   if (balance < typical) {
-    return setDeskState({ status: "insolvent", note: `balance ${fromUnits(balance)} < one job (${fromUnits(typical)} ${ASSET})` });
+    return set({ status: "insolvent", note: `balance ${fromUnits(balance)} < one job (${fromUnits(typical)} ${ASSET})` });
   }
   if (runway < RUNWAY_PAUSE_HOURS) {
-    return setDeskState({ status: "paused", note: `runway ${runway.toFixed(2)}h` });
+    return set({ status: "paused", note: `runway ${runway.toFixed(2)}h` });
   }
   if (runway < RUNWAY_REPRICE_HOURS) {
-    return setDeskState({
+    return set({
       status: "active",
       priceBps: Math.max(cur.priceBps, 120),
       note: `runway ${runway.toFixed(2)}h → holding ${Math.max(cur.priceBps, 120)}bps price`,
     });
   }
   if (cur.status !== "active") {
-    return setDeskState({ status: "active", note: `runway recovered to ${runway.toFixed(2)}h` });
+    return set({ status: "active", note: `runway recovered to ${runway.toFixed(2)}h` });
   }
   return cur;
 }

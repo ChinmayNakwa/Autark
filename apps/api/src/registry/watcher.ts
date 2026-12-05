@@ -62,6 +62,18 @@ export function latestClaims(events: AutarkEvent[], nowMs = Date.now()): Map<str
   return out;
 }
 
+/**
+ * A name's claims count only from the time it last changed hands. Once a name is repointed to another agent, the
+ * statuses its former agent published under it (an `insolvent` that got it pruned, say) say nothing about the new one.
+ */
+export function claimsSince(events: AutarkEvent[], since: (name: string) => number | null): AutarkEvent[] {
+  return events.filter((e) => {
+    if (e.kind !== "status") return true;
+    const from = since(e.agent);
+    return from === null || Date.parse(e.ts) >= from;
+  });
+}
+
 /** Which names need a new `agent-status`, and why the others are left alone. Pure, so the rules are unit-tested. */
 export function planWrites(
   claims: Map<string, StatusClaim>,
@@ -127,6 +139,22 @@ export interface StatusWriteRow {
   tx_hash: string | null;
   ok: number;
   error: string | null;
+}
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS ens_name_epochs (
+  name TEXT PRIMARY KEY,
+  since TEXT NOT NULL
+);
+`);
+
+/** Marks the moment a name changed hands (a repoint): earlier status claims under it no longer count. */
+export function startNameEpoch(name: string, at = new Date()) {
+  db.prepare("INSERT INTO ens_name_epochs (name, since) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET since = excluded.since").run(name, at.toISOString());
+}
+export function nameEpoch(name: string): number | null {
+  const r = db.prepare("SELECT since FROM ens_name_epochs WHERE name = ?").get(name) as { since: string } | undefined;
+  return r ? Date.parse(r.since) : null;
 }
 
 export const listStatusWrites = (limit = 20) => db.prepare("SELECT * FROM ens_status_writes ORDER BY id DESC LIMIT ?").all(limit) as StatusWriteRow[];
@@ -212,7 +240,7 @@ export async function watchOnce(nowMs = Date.now()): Promise<WatchRun> {
     // The desk publishes under its current name, but until ens:register moves it the fleet still lists a former one
     // (and the other way round): its statuses under any of its names go to whichever one the fleet lists now.
     const deskName = fleet.find((m) => isDeskName(m.name))?.name;
-    const claims = latestClaims(asDesk(ledger.events, deskName), nowMs);
+    const claims = latestClaims(claimsSince(asDesk(ledger.events, deskName), nameEpoch), nowMs);
     const plan = planWrites(claims, fleet, lastWriteOf, nowMs, MIN_GAP_MS);
     const run: WatchRun = {
       at: new Date(nowMs).toISOString(),

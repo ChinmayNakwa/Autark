@@ -11,6 +11,8 @@ import { scrapeCataloguePage } from "./books.js";
 import { forwardTo } from "./proxy.js";
 import { cityInfo, cityInput, cityOutput } from "./city.js";
 import { getRate } from "./fx.js";
+import { childDeskRoute } from "../fleet/childDesk.js";
+import { getFleetAccount } from "../fleet/accounts.js";
 import { deskPrice } from "../desk/solvency.js";
 import { BRIEF_ID, briefDescription, briefInput, briefOutput, briefUnavailable, travelBrief } from "./brief.js";
 import { fxInput, fxOutput, summariseInput, summariseOutput } from "./schemas.js";
@@ -50,8 +52,8 @@ async function scrape(input: { page: number }) {
   return { page: Number(input.page), source: "books.toscrape.com", books };
 }
 
-async function rate(input: { from: string; to: string }) {
-  const r = await getRate(input.from, input.to);
+async function rate(input: { from: string; to: string }, prefer: "frankfurter" | "er-api" = "frankfurter") {
+  const r = await getRate(input.from, input.to, prefer);
   return { from: input.from.toUpperCase(), to: input.to.toUpperCase(), rate: r.rate, date: r.date, source: r.source };
 }
 
@@ -92,6 +94,28 @@ interface SellerDef {
   /** Why this seller cannot run right now (a missing wallet), or undefined. */
   unavailable?: () => string | undefined;
   handler: (input: any) => Promise<any>;
+}
+
+/**
+ * A second, honest FX seller on its own account (scripts/fleet-standby.ts): what fx.autark.eth can be repointed to if
+ * fx-rates goes insolvent. Same schemas, a different primary source. It exists only once its account does.
+ */
+function fxBackupDef(): SellerDef | null {
+  const account = getFleetAccount("fx-backup");
+  if (!account) return null;
+  return {
+    id: "fx-backup",
+    name: "fx-backup",
+    category: "data",
+    path: "/rate",
+    method: "GET",
+    listedPrice: 1200n,
+    payTo: account.accountId,
+    inputSchema: fxInput,
+    outputSchema: fxOutput,
+    description: "Latest FX rate for one currency pair from open.er-api.com, with ECB reference rates as its fallback.",
+    handler: (input) => rate(input, "er-api"),
+  };
 }
 
 export function sellerDefs(): SellerDef[] {
@@ -171,7 +195,7 @@ export function sellerDefs(): SellerDef[] {
       inputSchema: fxInput,
       outputSchema: fxOutput,
       description: "Latest FX rate for one currency pair (ECB reference rates).",
-      handler: rate,
+      handler: (input) => rate(input),
     },
     {
       id: "junk-fx",
@@ -259,6 +283,7 @@ export function sellerDefs(): SellerDef[] {
       unavailable: briefUnavailable,
       handler: travelBrief,
     },
+    ...[fxBackupDef()].filter((d): d is SellerDef => d !== null),
   ];
 }
 
@@ -316,6 +341,8 @@ export function buildSellers(remote: ReadonlyMap<string, number> = new Map()): {
   app.post("/u/:id/call", mcpToolRoute);
   // Sell-tab "agent chain" listings: one paid route for all of them, built from each chain's stored steps.
   app.post("/c/:id/run", chainRoute);
+  // Desks spawned by the fleet's spawn loop: one paid route for all of them, each paid into its own account.
+  app.post("/d/:id/brief", childDeskRoute);
   const active = activeSellerDefs();
   for (const def of active) {
     const port = remote.get(def.id);

@@ -2,7 +2,7 @@ import { ASSET, ASSET_SYMBOL, EXPLORER_TX, config, fromUnits } from "../config.j
 import { listSales } from "../registry/store.js";
 import { BRIEF_ID } from "../sellers/brief.js";
 import { getDeskState, deskPrice, runwayHours, DESK_TYPICAL_COGS } from "./solvency.js";
-import { DESK_AGENT, hcsExplorerUrl, listDeskEvents } from "./hcs.js";
+import { DESK_AGENT, hcsExplorerUrl, isDeskName, listDeskEvents } from "./hcs.js";
 import { usdcBalance } from "../agents/wallet.js";
 import { searchServices } from "../registry/store.js";
 import { expectedCogs } from "../sellers/brief.js";
@@ -76,7 +76,8 @@ export async function deskBooks(): Promise<DeskBooks> {
   const services = searchServices();
   const typical = expectedCogs(services, false) ?? DESK_TYPICAL_COGS;
   const runway = runwayHours(balance, typical);
-  const events = listDeskEvents(50);
+  // The topic also carries the other fleet agents' statuses; the desk's books show only its own.
+  const events = listDeskEvents(200).filter((e) => isDeskName(e.agent)).slice(0, 50);
 
   return {
     agent: DESK_AGENT,

@@ -720,3 +720,72 @@ export interface CfoView {
   decisions: CfoDecision[];
   pending: CfoDecision[];
 }
+
+/** The fleet's review queue for spawn / prune proposals (GET /registry/governance). */
+export interface GovernanceProposal {
+  id: number;
+  ts: string;
+  kind: "repoint" | "retire" | "spawn";
+  name: string;
+  summary: string;
+  reason: string;
+  plan: Record<string, string | null>;
+  status: "pending" | "executing" | "executed" | "failed" | "rejected" | "cancelled" | "expired";
+  expiresAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  error: string | null;
+}
+
+export interface GovernanceLogEntry {
+  ts: string;
+  source: "proposal" | "watcher" | "payment check";
+  name: string;
+  action: string;
+  verdict: "allowed" | "rejected";
+  reason: string | null;
+  chain: "sepolia" | "hedera" | null;
+  url: string | null;
+  proposalId: number | null;
+}
+
+export interface GovernanceView {
+  enabled: boolean;
+  adminConfigured: boolean;
+  parent: string | null;
+  settings: {
+    sellerFloor: string;
+    pruneAfterMin: number;
+    spawnAfterJobs: number;
+    spawnSeed: string;
+    spawnReserve: string;
+    spawnMax: number;
+    proposalTtlHours: number;
+  };
+  lastRun:
+    | {
+        at: string;
+        sellers: { name: string; serviceId: string; balance: string | null; balanceDisplay: string | null; status: string | null; published: boolean; error?: string }[];
+        watching: { name: string; since: string | null; dueAt: string | null; replacement: string | null; note: string }[];
+        spawn: {
+          jobs: number;
+          needJobs: number;
+          children: number;
+          maxChildren: number;
+          deskBalance: string | null;
+          needBalance: string;
+          deskBalanceDisplay: string | null;
+          needBalanceDisplay: string;
+          nextLabel: string;
+          note: string;
+        } | null;
+        filed: { id: number; kind: string; name: string }[];
+        expired: number;
+      }
+    | { at: string; error: string }
+    | null;
+  pending: GovernanceProposal[];
+  proposals: GovernanceProposal[];
+  children: { serviceId: string; label: string; kind: "child" | "standby"; parent: string | null; accountId: string; evm: string; createdAt: string; name: string | null }[];
+  log: GovernanceLogEntry[];
+}

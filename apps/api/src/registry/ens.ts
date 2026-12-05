@@ -1,4 +1,4 @@
-import { type IdentityOptions, type ResolvedAgent, SEPOLIA_ENS, listFleet, resolveAgent } from "@autark/ens";
+import { type IdentityOptions, type ResolvedAgent, SEPOLIA_ENS, TEXT, listFleet, readText, resolveAgent } from "@autark/ens";
 import { type Hex, type PublicClient, createPublicClient, http } from "viem";
 import { hedera as hederaMainnet, hederaTestnet, sepolia } from "viem/chains";
 import { config } from "../config.js";
@@ -16,6 +16,8 @@ import { getService, type Service } from "./store.js";
 type Reader = {
   fleet: (parent: string) => Promise<ResolvedAgent[]>;
   agent: (name: string) => Promise<ResolvedAgent>;
+  /** The labels the parent's `agent-fleet` record lists now; without it, the labels of `fleet()`'s names. */
+  labels?: (parent: string) => Promise<string[]>;
 };
 
 let client: ReturnType<typeof createPublicClient> | null = null;
@@ -30,7 +32,7 @@ const hederaClient = (): PublicClient =>
 
 /** A Hedera account's EVM address (its key alias) from the mirror node; an account's alias never changes. */
 const evmCache = new Map<string, Hex | null>();
-async function payeeEvm(accountId: string): Promise<Hex | null> {
+export async function payeeEvm(accountId: string): Promise<Hex | null> {
   if (evmCache.has(accountId)) return evmCache.get(accountId)!;
   const res = await fetch(`${config.hedera.mirrorUrl}/accounts/${accountId}`, { signal: AbortSignal.timeout(10_000) });
   if (res.status === 404) return null;
@@ -50,6 +52,11 @@ const identity = (): IdentityOptions => ({ payeeEvm, chainClient: hederaClient()
 const defaultReader: Reader = {
   fleet: (parent) => listFleet(sepoliaClient(), parent, { identity: identity() }),
   agent: (name) => resolveAgent(sepoliaClient(), name, { identity: identity() }),
+  labels: async (parent) => {
+    const raw = await readText(sepoliaClient(), parent, TEXT.fleet);
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v.filter((l): l is string => typeof l === "string") : [];
+  },
 };
 let reader: Reader = defaultReader;
 
@@ -88,6 +95,11 @@ let lastFleet: { at: string; agents: ResolvedAgent[] } | null = null;
 export const fleetSnapshot = () => lastFleet;
 /** One name's records read now, bypassing every cache. */
 export const readAgentNow = (name: string) => reader.agent(name);
+/** The fleet's labels as the parent's record lists them now (before a write changes the list). */
+export async function readFleetLabels(parent = config.ens.parent): Promise<string[]> {
+  if (reader.labels) return reader.labels(parent);
+  return (await reader.fleet(parent)).map((a) => a.name.slice(0, a.name.length - parent.length - 1));
+}
 
 export const ensStatus = () => ({ enabled: config.ens.enabled, parent: config.ens.parent || null, lastSync, names: ensRows() });
 

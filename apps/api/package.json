@@ -16,7 +16,8 @@
     "ens:key": "tsx scripts/ens-key.ts",
     "ens:register": "tsx scripts/ens-register.ts",
     "tunnel": "tsx scripts/tunnel.ts",
-    "hire": "tsx scripts/hire-by-name.ts"
+    "hire": "tsx scripts/hire-by-name.ts",
+    "fleet:standby": "tsx scripts/fleet-standby.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.96",
