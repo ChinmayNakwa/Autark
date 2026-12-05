@@ -39,7 +39,9 @@ if (!config.buyerToken) {
 }
 
 console.log(`tunnel ${publicUrl} -> http://localhost:${port}`);
-const child = spawn("ngrok", ["http", port, `--url=${publicUrl}`, "--log=stdout", "--log-format=logfmt"], {
+// Prefer --url= (current ngrok). Fall back to --domain= for older agents that reject --url.
+const args = ["http", port, `--url=${publicUrl}`, "--log=stdout", "--log-format=logfmt"];
+const child = spawn("ngrok", args, {
   env: { ...process.env, NGROK_AUTHTOKEN: token },
   stdio: ["ignore", "inherit", "inherit"],
 });
