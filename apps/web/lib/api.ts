@@ -74,6 +74,8 @@ export interface AgentForm {
   systemPrompt: string;
   /** Leave out to keep the stored key when editing. */
   apiKey?: string;
+  /** Use a key already saved for the same host ("planner", "agent:<id>" or "chain:<id>") instead of pasting it. */
+  keyFrom?: string;
 }
 
 export const saveAgent = (form: AgentForm) => send<Service & { hasKey: boolean }>("POST", "/registry/mine/llm-agents", form);
@@ -108,6 +110,17 @@ export interface ChainForm {
   /** Most one request may spend on its steps, in USDC smallest units. */
   subBudget: string;
   steps: ChainStepForm[];
+  /** Optional last step: your own model writes the answer from what the steps returned. */
+  finish?: ChainFinishForm;
+}
+
+export interface ChainFinishForm {
+  host: string;
+  model: string;
+  prompt: string;
+  /** Leave out to keep the key saved for this chain (same host only). */
+  apiKey?: string;
+  keyFrom?: string;
 }
 
 export const saveChain = (form: ChainForm) => send<Service>("POST", "/registry/mine/chains", form);
@@ -122,10 +135,20 @@ export const createAgentAccount = () => send<{ accountId: string; explorer: stri
 export const withdrawFromAgent = (amount: string) =>
   send<{ amount_usdc: string; tx_hash: string; explorer: string | null }>("POST", "/agent/withdraw", { amount });
 
-/** Saves (after one tiny check call) the signed-in user's own Ollama settings for Scout's planning. Leave apiKey out to keep the stored one. */
-export const savePlannerLlm = (form: { host?: string; model?: string; apiKey?: string }) =>
+/** Saves (after one tiny check call) the signed-in user's own model provider settings for Scout's planning. Leave apiKey out to keep the stored one. */
+export const savePlannerLlm = (form: { host?: string; model?: string; apiKey?: string; keyFrom?: string }) =>
   send<{ host: string; model: string; hasKey: boolean }>("PUT", "/agent/llm", form);
 export const clearPlannerLlm = () => send<{ ok: true }>("DELETE", "/agent/llm");
+
+/** A key the signed-in wallet already saved, by reference (never the key): reusable for the same host only. */
+export interface SavedKey {
+  ref: string;
+  label: string;
+  host: string;
+}
+export const listSavedKeys = () => send<{ keys: SavedKey[] }>("GET", "/agent/keys");
+/** A provider's models, asked with a pasted key or a saved one. */
+export const listModels = (form: { host: string; apiKey?: string; keyFrom?: string }) => send<{ models: string[] }>("POST", "/agent/models", form);
 
 export const saveListing = (form: ListingForm) => send<Service>("POST", "/registry/mine/services", form);
 export const deleteListing = (id: string) => send<{ ok: true }>("DELETE", `/registry/mine/services/${encodeURIComponent(id)}`);

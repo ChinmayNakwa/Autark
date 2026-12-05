@@ -20,7 +20,8 @@ export class StakeError extends Error {
 export const stakeEnabled = () => false;
 
 export async function stakeOf(_seller: string, _fresh = false): Promise<StakePosition> {
-  return { staked: "0", unlockAt: null, slashable: false, amount: 0n, locked: false };
+  // Plain JSON values only: routes return this object as is, and a bigint here breaks JSON.stringify.
+  return { staked: "0", unlockAt: null, slashable: false, locked: false };
 }
 
 export async function stakeInfo() {

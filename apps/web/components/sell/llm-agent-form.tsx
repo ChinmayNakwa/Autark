@@ -10,11 +10,14 @@ import type { AgentInfo, Service } from "@/lib/types";
 import { ListingPreview, priceProblem, usePublicBase } from "./listing-preview";
 import { Wizard, type WizardStep } from "./wizard";
 import { rail } from "@/lib/rail";
+import { DEFAULT_PROVIDER } from "@/lib/llm-providers";
+import { ModelSettings } from "@/components/agent/model-settings";
+import { useSWRConfig } from "swr";
 
 const FIELD =
   "w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-const DEFAULT_HOST = "https://ollama.com";
+const DEFAULT_HOST = DEFAULT_PROVIDER.host;
 
 /** Same rule as the server's listing ids (src/registry/store.ts slug). */
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64);
@@ -25,6 +28,8 @@ interface FormState {
   priceUsdc: string;
   host: string;
   apiKey: string;
+  /** A saved key to reuse for the same host; empty = none. */
+  keyFrom: string;
   model: string;
   systemPrompt: string;
 }
@@ -35,6 +40,7 @@ const STARTER: FormState = {
   priceUsdc: "0.003",
   host: DEFAULT_HOST,
   apiKey: "",
+  keyFrom: "",
   model: "gpt-oss:20b",
   systemPrompt: "",
 };
@@ -54,7 +60,7 @@ export function LlmAgentForm({
 }) {
   const [form, setForm] = useState<FormState>(() =>
     editing && info
-      ? { name: editing.name, description: editing.description, priceUsdc: usdc(editing.price), host: info.host, apiKey: "", model: info.model, systemPrompt: info.systemPrompt }
+      ? { name: editing.name, description: editing.description, priceUsdc: usdc(editing.price), host: info.host, apiKey: "", keyFrom: "", model: info.model, systemPrompt: info.systemPrompt }
       : STARTER,
   );
   const [saving, setSaving] = useState(false);
@@ -63,7 +69,10 @@ export function LlmAgentForm({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
-  const keySaved = Boolean(editing && info?.hasKey);
+  // The key this agent already saved (the server keeps it only while the host stays the same).
+  const kept = editing && info?.hasKey ? { ref: `agent:${editing.id}`, host: info.host } : null;
+  const { mutate } = useSWRConfig();
+  const keyFields = () => (form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : form.keyFrom ? { keyFrom: form.keyFrom } : {});
   const publicBase = usePublicBase();
 
   async function test() {
@@ -75,7 +84,7 @@ export function LlmAgentForm({
         host: form.host.trim(),
         model: form.model.trim(),
         systemPrompt: form.systemPrompt,
-        ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+        ...keyFields(),
         text: sample,
       });
       setTestResult({ ok: true, text: `${out.answer}\n\n(${out.model}, ${(out.ms / 1000).toFixed(1)} s, nothing was paid)` });
@@ -108,11 +117,12 @@ export function LlmAgentForm({
         host: form.host.trim(),
         model: form.model.trim(),
         systemPrompt: form.systemPrompt,
-        ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+        ...keyFields(),
       });
       onSaved(saved);
+      mutate("/agent/keys");
       if (!editing) setForm(STARTER);
-      else set({ apiKey: "" });
+      else set({ apiKey: "", keyFrom: "" });
       return !editing;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save the agent.");
@@ -162,9 +172,9 @@ export function LlmAgentForm({
     },
     {
       title: "Model",
-      hint: "Which Ollama model answers, and how it should behave.",
+      hint: "Which provider and model answer, and how it should behave. Any OpenAI-compatible provider works.",
       problem: !form.host.trim()
-        ? "Add the Ollama host."
+        ? "Add the provider's API base URL."
         : !form.model.trim()
           ? "Name the model to use."
           : !form.systemPrompt.trim()
@@ -172,34 +182,7 @@ export function LlmAgentForm({
             : null,
       content: (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="a-host" className="text-xs text-muted-foreground">
-                Ollama host (public https)
-              </Label>
-              <Input id="a-host" className="font-mono" value={form.host} onChange={(e) => set({ host: e.target.value })} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="a-key" className="text-xs text-muted-foreground">
-                Ollama API key
-              </Label>
-              <Input
-                id="a-key"
-                type="password"
-                autoComplete="off"
-                className="font-mono"
-                value={form.apiKey}
-                onChange={(e) => set({ apiKey: e.target.value })}
-                placeholder={keySaved ? "saved, leave blank to keep" : "from ollama.com/settings/keys"}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="a-model" className="text-xs text-muted-foreground">
-                Model
-              </Label>
-              <Input id="a-model" className="font-mono" value={form.model} onChange={(e) => set({ model: e.target.value })} />
-            </div>
-          </div>
+          <ModelSettings id="a" value={form} onChange={set} kept={kept} />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="a-prompt" className="text-xs text-muted-foreground">
               System prompt

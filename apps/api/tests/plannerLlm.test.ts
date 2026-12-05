@@ -131,6 +131,41 @@ describe("a user's own Ollama key for Scout's planning", () => {
     expect(bobInfo.plannerLlm).toBeNull();
   });
 
+  it("works with any OpenAI-compatible provider: the host's API path is kept, a pasted endpoint is trimmed to its root", async () => {
+    const cases = [
+      ["https://api.groq.com/openai/v1", "https://api.groq.com/openai/v1"],
+      ["https://openrouter.ai/api/v1/", "https://openrouter.ai/api/v1"],
+      ["https://generativelanguage.googleapis.com/v1beta/openai", "https://generativelanguage.googleapis.com/v1beta/openai"],
+      ["https://api.openai.com/v1/chat/completions", "https://api.openai.com/v1"],
+    ];
+    for (const [given, saved] of cases) {
+      fetchMock.mockClear();
+      const res = await agent.request("/llm", send("PUT", aliceCookie, { host: given, apiKey: ALICE_KEY, model: "some-model" }));
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).host).toBe(saved);
+      expect(String(fetchMock.mock.calls[0][0])).toBe(`${saved}/chat/completions`);
+    }
+  });
+
+  it("refuses a host with credentials or a query, and asks another provider which model to use", async () => {
+    for (const host of ["https://user:pw@api.openai.com/v1", "https://api.openai.com/v1?key=x", "https://api.openai.com/v1/a%20b"]) {
+      expect((await agent.request("/llm", send("PUT", aliceCookie, { host, apiKey: ALICE_KEY, model: "m" }))).status).toBe(400);
+    }
+    const res = await agent.request("/llm", send("PUT", aliceCookie, { host: "https://api.openai.com/v1", apiKey: ALICE_KEY }));
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("name the model");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never sends a saved key to a different host", async () => {
+    await agent.request("/llm", send("PUT", aliceCookie, { apiKey: ALICE_KEY, model: "model-a" }));
+    fetchMock.mockClear();
+    const res = await agent.request("/llm", send("PUT", aliceCookie, { host: "https://api.openai.com/v1", model: "gpt-x" }));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).hasKey).toBe(false);
+    expect(authOf(fetchMock.mock.calls[0][1])).toBeNull();
+  });
+
   it("removing it puts the user back on the server's key", async () => {
     await agent.request("/llm", send("PUT", aliceCookie, { apiKey: ALICE_KEY }));
     expect((await agent.request("/llm", send("DELETE", aliceCookie))).status).toBe(200);
@@ -185,5 +220,55 @@ describe("runs use the signed-in user's key for planning", () => {
     const err = await chatWith({ host: "https://ollama.com", model: "m", apiKey: ALICE_KEY }, {})([{ role: "user", content: "hi" }]).catch((e) => e);
     expect(String(err.message)).toContain("403");
     expect(String(err.message)).not.toContain(ALICE_KEY);
+  });
+});
+
+describe("saved keys and model lists", () => {
+  const GROQ = "https://api.groq.com/openai/v1";
+  // A fresh wallet per test: the save limit (20 an hour) counts every save this file's other tests made.
+  let carolCookie: string;
+  beforeEach(async () => {
+    carolCookie = await loginCookie(privateKeyToAccount(generatePrivateKey()));
+  });
+  const models = (ids: string[]) => new Response(JSON.stringify({ object: "list", data: ids.map((id) => ({ id })) }), { status: 200 });
+
+  it("lists a provider's models with the pasted key, sorted, without its 'models/' prefix", async () => {
+    fetchMock.mockImplementation(async () => models(["b-model", "a-model", "models/gemini-x", "bad id!"]));
+    const res = await agent.request("/models", send("POST", carolCookie, { host: GROQ, apiKey: ALICE_KEY }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ models: ["a-model", "b-model", "gemini-x"] });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe(`${GROQ}/models`);
+    expect(authOf(init)).toBe(`Bearer ${ALICE_KEY}`);
+  });
+
+  it("lists the wallet's saved keys by reference only, and uses one for the same host", async () => {
+    await agent.request("/llm", send("PUT", carolCookie, { host: GROQ, apiKey: ALICE_KEY, model: "m" }));
+    const keys = await (await agent.request("/keys", send("GET", carolCookie))).text();
+    expect(JSON.parse(keys)).toEqual({ keys: [{ ref: "planner", label: "your planning key (m)", host: GROQ }] });
+    expect(keys).not.toContain(ALICE_KEY);
+    expect((await (await agent.request("/keys", send("GET", bobCookie))).json()) as any).toEqual({ keys: [] });
+
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(async () => models(["m"]));
+    expect((await agent.request("/models", send("POST", carolCookie, { host: GROQ, keyFrom: "planner" }))).status).toBe(200);
+    expect(authOf(fetchMock.mock.calls[0][1])).toBe(`Bearer ${ALICE_KEY}`);
+  });
+
+  it("never sends a saved key to another host, and nobody can use another wallet's key", async () => {
+    await agent.request("/llm", send("PUT", carolCookie, { host: GROQ, apiKey: ALICE_KEY, model: "m" }));
+    fetchMock.mockClear();
+    const elsewhere = await agent.request("/models", send("POST", carolCookie, { host: "https://api.openai.com/v1", keyFrom: "planner" }));
+    expect(elsewhere.status).toBe(400);
+    expect(await elsewhere.text()).toContain("belongs to");
+    expect((await agent.request("/models", send("POST", bobCookie, { host: GROQ, keyFrom: "planner" }))).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("says plainly when the provider refuses the key", async () => {
+    fetchMock.mockImplementation(async () => new Response("no", { status: 401 }));
+    const res = await agent.request("/models", send("POST", carolCookie, { host: GROQ, apiKey: ALICE_KEY }));
+    expect(res.status).toBe(502);
+    expect(await res.text()).toContain("check the API key");
   });
 });

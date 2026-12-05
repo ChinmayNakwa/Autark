@@ -2,13 +2,26 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { WALLETCONNECT_PROJECT_ID } from "@/lib/hashpack";
 import { useAuth } from "./auth-provider";
 
 /**
  * "Connect HashPack" (a Hedera account) with MetaMask as the alternative. When the HashPack extension is not installed,
- * shows the WalletConnect pairing code to paste into the HashPack app.
+ * shows the WalletConnect pairing code to paste into the HashPack app. Without a WalletConnect project ID HashPack can't
+ * pair at all, so MetaMask is the only button until NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set.
  */
 export function SignInButtons({ size = "sm", label = "Connect HashPack" }: { size?: "sm" | "default"; label?: string }) {
+  const { busy, signIn } = useAuth();
+  if (!WALLETCONNECT_PROJECT_ID)
+    return (
+      <Button size={size} onClick={() => signIn("evm")} disabled={busy} title="Sign in with an EVM wallet such as MetaMask">
+        {busy ? "Check MetaMask…" : "Connect MetaMask"}
+      </Button>
+    );
+  return <HashPackFirst size={size} label={label} />;
+}
+
+function HashPackFirst({ size, label }: { size: "sm" | "default"; label: string }) {
   const { busy, pairingUri, signIn } = useAuth();
   const [copied, setCopied] = useState(false);
 

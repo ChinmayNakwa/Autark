@@ -6,7 +6,11 @@ import { PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { quoteChain, saveChain, testChain } from "@/lib/api";
+import { Switch } from "@/components/ui/switch";
+import { ModelSettings, type ModelSettingsValue } from "@/components/agent/model-settings";
+import { type ChainFinishForm, quoteChain, saveChain, testChain } from "@/lib/api";
+import { DEFAULT_PROVIDER } from "@/lib/llm-providers";
+import { useSWRConfig } from "swr";
 import { explorerTx, short, statusLabel, toUnits, usdc, assetSymbol } from "@/lib/format";
 import { useAgentWallet, useServices } from "@/lib/hooks";
 import type { ChainInfo, ChainQuote, ChainStepForm, ChainTestResult, Service } from "@/lib/types";
@@ -27,10 +31,14 @@ interface FormState {
   /** Empty = the steps' total at today's prices. */
   subBudgetUsdc: string;
   steps: ChainStepForm[];
+  /** Finish with the owner's own model, which writes the answer from what the steps returned. */
+  finishOn: boolean;
+  finish: ModelSettingsValue & { prompt: string };
 }
 
+const NO_FINISH: FormState["finish"] = { host: DEFAULT_PROVIDER.host, model: "", apiKey: "", keyFrom: "", prompt: "" };
 const emptyStep = (): ChainStepForm => ({ serviceId: "", input: {} });
-const STARTER: FormState = { name: "", description: "", priceUsdc: "0.02", subBudgetUsdc: "", steps: [emptyStep(), emptyStep()] };
+const STARTER: FormState = { name: "", description: "", priceUsdc: "0.02", subBudgetUsdc: "", steps: [emptyStep(), emptyStep()], finishOn: false, finish: NO_FINISH };
 
 export function ChainForm({
   wallet,
@@ -47,7 +55,15 @@ export function ChainForm({
 }) {
   const [form, setForm] = useState<FormState>(() =>
     editing && info
-      ? { name: editing.name, description: editing.description, priceUsdc: usdc(editing.price), subBudgetUsdc: usdc(info.subBudget), steps: info.steps.map((s) => ({ serviceId: s.serviceId, input: s.input, ...(s.skipIf ? { skipIf: s.skipIf } : {}) })) }
+      ? {
+          name: editing.name,
+          description: editing.description,
+          priceUsdc: usdc(editing.price),
+          subBudgetUsdc: usdc(info.subBudget),
+          steps: info.steps.map((s) => ({ serviceId: s.serviceId, input: s.input, ...(s.skipIf ? { skipIf: s.skipIf } : {}) })),
+          finishOn: Boolean(info.finish),
+          finish: info.finish ? { host: info.finish.host, model: info.finish.model, prompt: info.finish.prompt, apiKey: "", keyFrom: "" } : NO_FINISH,
+        }
       : STARTER,
   );
   const [saving, setSaving] = useState(false);
@@ -58,6 +74,9 @@ export function ChainForm({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: true; data: ChainTestResult } | { ok: false; text: string } | null>(null);
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+  const setFinish = (patch: Partial<FormState["finish"]>) => setForm((f) => ({ ...f, finish: { ...f.finish, ...patch } }));
+  const { mutate } = useSWRConfig();
+  const keptFinish = editing && info?.finish?.hasKey ? { ref: `chain:${editing.id}`, host: info.finish.host } : null;
   const publicBase = usePublicBase();
   const agentWallet = useAgentWallet(true).data;
 
@@ -93,9 +112,21 @@ export function ChainForm({
       });
       if (needs) return `Step ${i + 1}: step ${(step.input[needs] as { step: number }).step} can be skipped, so give "${needs}" a fallback value.`;
     }
+    if (form.finishOn) {
+      if (!form.finish.host.trim()) return "Finish step: pick the model's provider.";
+      if (!form.finish.model.trim()) return "Finish step: name the model.";
+      if (!form.finish.prompt.trim()) return "Finish step: tell the model what to write.";
+    }
     return null;
   })();
-  const payload = price && subBudget ? { ...(editing ? { id: editing.id } : {}), price, subBudget, steps: form.steps } : null;
+  // The quote never carries a key: it only needs to know the chain finishes with a model.
+  const finishPlan = form.finishOn ? { host: form.finish.host.trim(), model: form.finish.model.trim(), prompt: form.finish.prompt.trim() } : undefined;
+  const finishWithKey = (): ChainFinishForm | undefined =>
+    finishPlan && {
+      ...finishPlan,
+      ...(form.finish.apiKey.trim() ? { apiKey: form.finish.apiKey.trim() } : form.finish.keyFrom ? { keyFrom: form.finish.keyFrom } : {}),
+    };
+  const payload = price && subBudget ? { ...(editing ? { id: editing.id } : {}), price, subBudget, steps: form.steps, ...(finishPlan ? { finish: finishPlan } : {}) } : null;
   const payloadKey = stepsProblem || !payload ? "" : JSON.stringify(payload);
   const current = quoted && quoted.key === payloadKey && payloadKey ? quoted : null;
   const quote = current?.quote ?? null;
@@ -124,7 +155,7 @@ export function ChainForm({
     setTesting(true);
     setTestResult(null);
     try {
-      setTestResult({ ok: true, data: await testChain({ ...payload, input: sampleInput() }) });
+      setTestResult({ ok: true, data: await testChain({ ...payload, finish: finishWithKey(), input: sampleInput() }) });
     } catch (e) {
       setTestResult({ ok: false, text: e instanceof Error ? e.message : "Test failed." });
     } finally {
@@ -141,8 +172,10 @@ export function ChainForm({
     }
     setSaving(true);
     try {
-      const saved = await saveChain({ ...payload, name: form.name.trim(), description: form.description.trim() });
+      const saved = await saveChain({ ...payload, finish: finishWithKey(), name: form.name.trim(), description: form.description.trim() });
       onSaved(saved);
+      mutate("/agent/keys");
+      setFinish({ apiKey: "", keyFrom: "" });
       if (!editing) {
         setForm(STARTER);
         setTestResult(null);
@@ -236,6 +269,37 @@ export function ChainForm({
               <PlusIcon /> Add a step
             </Button>
           ) : null}
+          <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+            <div className="flex items-center gap-2">
+              <Switch id="c-finish" size="sm" checked={form.finishOn} onCheckedChange={(on) => set({ finishOn: on })} />
+              <Label htmlFor="c-finish" className="text-sm">
+                Finish with your own model
+              </Label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              After the sellers answer, your model writes the buyer&apos;s answer from what they returned. It is not paid over x402: your provider bills your own key.
+              The buyer is only charged if the model answers.
+            </p>
+            {form.finishOn ? (
+              <>
+                <ModelSettings id="c-finish-llm" value={form.finish} onChange={setFinish} kept={keptFinish} />
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="c-finish-prompt" className="text-xs text-muted-foreground">
+                    What should the model write?
+                  </Label>
+                  <textarea
+                    id="c-finish-prompt"
+                    rows={3}
+                    maxLength={4000}
+                    className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                    placeholder="Write two friendly sentences for a traveller: the weather, and what their money is worth there."
+                    value={form.finish.prompt}
+                    onChange={(e) => setFinish({ prompt: e.target.value })}
+                  />
+                </div>
+              </>
+            ) : null}
+          </div>
         </div>
       ),
     },
@@ -361,6 +425,7 @@ export function ChainForm({
                     </li>
                   ))}
                 </ul>
+                {testResult.data.output.answer !== undefined ? <p className="whitespace-pre-wrap rounded-md border border-border bg-background px-3 py-2 text-sm">{testResult.data.output.answer}</p> : null}
                 <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{JSON.stringify(testResult.data.output.result, null, 2).slice(0, 4000)}</pre>
               </div>
             ) : null}

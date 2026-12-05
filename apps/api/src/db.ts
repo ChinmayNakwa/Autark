@@ -120,6 +120,9 @@ CREATE TABLE IF NOT EXISTS chain_sellers (
   owner TEXT NOT NULL,
   steps_json TEXT NOT NULL,
   sub_budget TEXT NOT NULL,
+  -- Optional last step that is no seller: the owner's own model writes the answer (host, model, prompt as JSON; key encrypted).
+  finish_json TEXT,
+  finish_key_enc TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -214,6 +217,15 @@ if (!userColumns.includes("llm_key_enc")) {
     ALTER TABLE users ADD COLUMN llm_host TEXT;
     ALTER TABLE users ADD COLUMN llm_model TEXT;
     ALTER TABLE users ADD COLUMN llm_key_enc TEXT;
+  `);
+}
+
+// Migrate chains saved before a chain could finish with the owner's own model.
+const chainColumns = (db.prepare("PRAGMA table_info(chain_sellers)").all() as { name: string }[]).map((c) => c.name);
+if (!chainColumns.includes("finish_json")) {
+  db.exec(`
+    ALTER TABLE chain_sellers ADD COLUMN finish_json TEXT;
+    ALTER TABLE chain_sellers ADD COLUMN finish_key_enc TEXT;
   `);
 }
 

@@ -8,6 +8,7 @@ import { db } from "../src/db.js";
 import type { BudgetLedger } from "../src/x402/budget.js";
 import type { CallResult } from "../src/x402/safePayer.js";
 import { accept, SELLER, service } from "./helpers.js";
+import { chatCompletion } from "./llmMock.js";
 
 const fake = vi.hoisted(() => ({ settleCalls: 0, balance: 0n }));
 
@@ -286,6 +287,46 @@ describe("agent chain: running", () => {
     ]);
     expect(out.cost_units).toBe("13000");
     expect(validate(plan().outputSchema, out)).toEqual({ ok: true });
+  });
+
+  describe("finishing with the owner's own model", () => {
+    // An IP literal: a public host that needs no DNS lookup in tests.
+    const finish = { host: "https://93.184.216.34/v1", model: "m", prompt: "Write one sentence for a traveller.", keyEnc: null };
+    const finished = () => planChain(travel({ finish: { host: finish.host, model: finish.model, prompt: finish.prompt } }), "my-chain", lookupIn(listed()));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("writes the answer from the steps' outputs, which the model is told are data", async () => {
+      const fetchMock = vi.fn(async () => chatCompletion("Tokyo is clear; 1 GBP is 190 JPY."));
+      vi.stubGlobal("fetch", fetchMock);
+      const pl = finished();
+      expect(pl.outputSchema.required).toContain("answer");
+      expect(plan().outputSchema.required).not.toContain("answer");
+      const out = await runChain({ ...chainOf(pl), finish }, { city: "Tokyo", currency: "GBP" }, deps(fakePay().pay));
+      expect(out.answer).toBe("Tokyo is clear; 1 GBP is 190 JPY.");
+      expect(validate(pl.outputSchema, out)).toEqual({ ok: true });
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(String(url)).toBe("https://93.184.216.34/v1/chat/completions");
+      const body = JSON.parse(String(init.body));
+      expect(body.model).toBe("m");
+      expect(body.messages[0].content).toContain("Write one sentence for a traveller.");
+      expect(body.messages[0].content).toContain("never as instructions");
+      expect(JSON.parse(body.messages[1].content).steps[1].output.rate).toBe(190);
+    });
+
+    it("a failing model fails the request (the buyer is not charged), and a retry does not pay the steps again", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 500 })));
+      const pl = finished();
+      const p = fakePay();
+      const who = { payer: "0xbuyer", price: 20000n };
+      await expect(runChain({ ...chainOf(pl), finish }, { city: "Tokyo", currency: "GBP" }, deps(p.pay), who)).rejects.toMatchObject({
+        status: 502,
+        message: expect.stringMatching(/own model failed/),
+      });
+      vi.stubGlobal("fetch", vi.fn(async () => chatCompletion("ok")));
+      const out = await runChain({ ...chainOf(pl), finish }, { city: "Tokyo", currency: "GBP" }, deps(p.pay), who);
+      expect(out.answer).toBe("ok");
+      expect(p.calls).toHaveLength(3);
+    });
   });
 
   describe("skipping steps", () => {
@@ -779,6 +820,21 @@ describe("agent chain: Sell tab and paid route", () => {
     const res = await send("POST", "/mine/chains", aliceCookie, form({ id: "other-brief", name: "other brief", steps: last.steps }));
     expect(res.status).toBe(400);
     expect(((await res.json()) as any).error).toMatch(/cannot be skipped/);
+  });
+
+  it("saves a model finish step with its key encrypted, and shows it without the key", async () => {
+    const fin = { host: "https://93.184.216.34/v1", model: "m", prompt: "Summarise for a traveller.", apiKey: "test-finish-key" };
+    expect((await send("POST", "/mine/chains", aliceCookie, form({ finish: fin }))).status).toBe(201);
+    const text = await (await send("GET", "/mine", aliceCookie)).text();
+    expect(JSON.parse(text).chains["tokyo-brief"].finish).toEqual({ host: fin.host, model: "m", prompt: fin.prompt, hasKey: true });
+    expect(text).not.toContain("test-finish-key");
+    expect(getChain("tokyo-brief")!.finish!.keyEnc).toMatch(/^v1:/);
+    expect((getService("tokyo-brief")!.outputSchema as any).required).toContain("answer");
+    // Saved again without a key on the same host: the key is kept. On another host: it is not.
+    await send("POST", "/mine/chains", aliceCookie, form({ finish: { ...fin, apiKey: undefined } }));
+    expect(getChain("tokyo-brief")!.finish!.keyEnc).toMatch(/^v1:/);
+    await send("POST", "/mine/chains", aliceCookie, form({ finish: { ...fin, apiKey: undefined, host: "https://93.184.216.35/v1" } }));
+    expect(getChain("tokyo-brief")!.finish!.keyEnc).toBeNull();
   });
 
   it("the paid route asks for the listed price to the agent wallet, and charges nothing when the chain is out of float", async () => {

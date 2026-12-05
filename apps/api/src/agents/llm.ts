@@ -2,11 +2,12 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { decryptSecret, encryptSecret, secretsConfigured, SecretsError } from "../crypto/secrets.js";
 import { db } from "../db.js";
-import { checkHost, DEFAULT_HOST, HostedError } from "../hosted/agents.js";
+import { checkHost, DEFAULT_HOST, HostedError, keyFromRef, keyRef, needsOllamaKey } from "../hosted/agents.js";
 import { chat, redactSecret, type PlannerLlm } from "../llm.js";
 
 /**
- * A signed-in user's own Ollama settings for Scout's planning, so their runs use their quota and not the server's.
+ * A signed-in user's own model settings for Scout's planning, so their runs use their quota and not the server's. Any
+ * OpenAI-compatible provider works (Ollama, OpenAI, Anthropic, Gemini, Groq, OpenRouter, ...): the host is its API root.
  * Stored encrypted like the Sell-tab agents' keys; the key is never sent back to the browser.
  */
 const form = z.object({
@@ -24,6 +25,8 @@ const form = z.object({
     .max(500)
     .optional()
     .transform((k) => k || undefined),
+  /** Use a key this wallet already saved (for the same host) instead of pasting it. */
+  keyFrom: keyRef.optional(),
 });
 
 export interface PlannerLlmInfo {
@@ -52,12 +55,12 @@ export async function resolvePlannerLlm(address: string): Promise<PlannerLlm | u
   try {
     apiKey = r.llm_key_enc ? decryptSecret(r.llm_key_enc) : "";
   } catch (err) {
-    throw new HostedError(err instanceof SecretsError ? "Your saved Ollama key cannot be read; save it again on the Run page." : "Your saved Ollama key cannot be read.", 409);
+    throw new HostedError(err instanceof SecretsError ? "Your saved model API key cannot be read; save it again on the Run page." : "Your saved model API key cannot be read.", 409);
   }
   try {
     await checkHost(r.llm_host);
   } catch (err: any) {
-    throw new HostedError(`Your saved Ollama host is not allowed any more: ${err.message}`, 409);
+    throw new HostedError(`Your saved model host is not allowed any more: ${err.message}`, 409);
   }
   return { host: r.llm_host, model: r.llm_model, apiKey };
 }
@@ -77,14 +80,18 @@ export async function savePlannerLlm(raw: unknown, address: string, now = Date.n
 
   const host = await checkHost(f.host);
   const previous = row(who);
-  const model = f.model ?? previous?.llm_model ?? config.ollama.model;
-  const keyEnc = f.apiKey ? encryptSecret(f.apiKey) : (previous?.llm_key_enc ?? null);
-  if (!keyEnc && host === DEFAULT_HOST) throw new HostedError("Ollama cloud needs your API key (ollama.com/settings/keys)");
+  // The server's default model only exists on Ollama; another provider must be told which of its models to use.
+  const sameHost = previous?.llm_host === host;
+  const model = f.model ?? (sameHost ? previous?.llm_model : undefined) ?? (new URL(host).origin === DEFAULT_HOST ? config.ollama.model : undefined);
+  if (!model) throw new HostedError("name the model to use with this provider (for example gpt-4.1-mini on OpenAI)");
+  // A saved key belongs to the provider it was saved for: never send it to a different host.
+  const keyEnc = f.apiKey ? encryptSecret(f.apiKey) : f.keyFrom ? keyFromRef(who, f.keyFrom, host) : sameHost ? (previous?.llm_key_enc ?? null) : null;
+  if (needsOllamaKey(host, keyEnc)) throw new HostedError("Ollama cloud needs your API key (ollama.com/settings/keys)");
   const apiKey = f.apiKey ?? (keyEnc ? decryptSecret(keyEnc) : "");
   try {
     await chat([{ role: "user", content: "Reply with the single word: ok" }], { host, apiKey, model, timeoutMs: 20_000, temperature: 0 });
   } catch (err: any) {
-    throw new HostedError(`That Ollama key or model did not work: ${redactSecret(String(err?.message ?? err), apiKey).slice(0, 200)}`, 400);
+    throw new HostedError(`That API key, model or host did not work: ${redactSecret(String(err?.message ?? err), apiKey).slice(0, 200)}`, 400);
   }
   db.prepare("UPDATE users SET llm_host = ?, llm_model = ?, llm_key_enc = ? WHERE address = ?").run(host, model, keyEnc, who);
   return { host, model, hasKey: Boolean(keyEnc) };

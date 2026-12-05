@@ -1,29 +1,36 @@
 "use client";
 
 import { useState } from "react";
+import { useSWRConfig } from "swr";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { clearPlannerLlm, savePlannerLlm } from "@/lib/api";
+import { DEFAULT_PROVIDER } from "@/lib/llm-providers";
 import type { AgentWalletInfo } from "@/lib/types";
+import { ModelSettings, type ModelSettingsValue } from "./model-settings";
 
-const DEFAULT_HOST = "https://ollama.com";
+const DEFAULT_HOST = DEFAULT_PROVIDER.host;
 
-/** The signed-in user's own Ollama key for Scout's planning, so their runs use their quota and not the server's. */
+/** The signed-in user's own model key for Scout's planning (any OpenAI-compatible provider), so their runs use their quota and not the server's. */
 export function PlannerLlmForm({ current, onChanged }: { current: AgentWalletInfo["plannerLlm"]; onChanged: () => void }) {
-  const [host, setHost] = useState(current?.host ?? DEFAULT_HOST);
-  const [model, setModel] = useState(current?.model ?? "");
-  const [apiKey, setApiKey] = useState("");
+  const [llm, setLlm] = useState<ModelSettingsValue>({ host: current?.host ?? DEFAULT_HOST, model: current?.model ?? "", apiKey: "", keyFrom: "" });
   const [working, setWorking] = useState<"save" | "remove" | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const { mutate } = useSWRConfig();
+  const set = (v: Partial<ModelSettingsValue>) => setLlm((old) => ({ ...old, ...v }));
+  const kept = current?.hasKey ? { ref: "planner", host: current.host } : null;
 
   async function save() {
     setWorking("save");
     setNotice(null);
     try {
-      const saved = await savePlannerLlm({ host: host.trim() || undefined, model: model.trim() || undefined, apiKey: apiKey.trim() || undefined });
-      setApiKey("");
-      setModel(saved.model);
+      const saved = await savePlannerLlm({
+        host: llm.host.trim() || undefined,
+        model: llm.model.trim() || undefined,
+        apiKey: llm.apiKey.trim() || undefined,
+        keyFrom: llm.keyFrom || undefined,
+      });
+      set({ apiKey: "", keyFrom: "", model: saved.model });
+      mutate("/agent/keys");
       setNotice({ ok: true, text: `Saved. Your runs now plan with ${saved.model}.` });
       onChanged();
     } catch (e) {
@@ -38,9 +45,8 @@ export function PlannerLlmForm({ current, onChanged }: { current: AgentWalletInf
     setNotice(null);
     try {
       await clearPlannerLlm();
-      setApiKey("");
-      setHost(DEFAULT_HOST);
-      setModel("");
+      setLlm({ host: DEFAULT_HOST, model: "", apiKey: "", keyFrom: "" });
+      mutate("/agent/keys");
       setNotice({ ok: true, text: "Removed. Your runs plan on the server's key again." });
       onChanged();
     } catch (e) {
@@ -53,36 +59,17 @@ export function PlannerLlmForm({ current, onChanged }: { current: AgentWalletInf
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-4">
       <div>
-        <h3 className="text-sm font-medium">Your Ollama key for planning</h3>
+        <h3 className="text-sm font-medium">Your own model key for planning</h3>
         <p className="text-xs text-muted-foreground">
           {current
             ? `Your runs plan with ${current.model} using your own key.`
-            : "Optional. Without it, your runs plan on the server's key. Add your own so they use your Ollama quota instead."}{" "}
+            : "Optional. Without it, your runs plan on the server's key. Add a key from Ollama, OpenAI, Anthropic, Gemini, Groq, OpenRouter or any OpenAI-compatible provider so they use your own quota instead."}{" "}
           The key is encrypted on the server and never shown again. It is only used to plan your tasks; the sellers you hire use their own.
         </p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="llm-key" className="text-xs text-muted-foreground">
-            API key (ollama.com/settings/keys)
-          </Label>
-          <Input id="llm-key" type="password" autoComplete="off" className="font-mono" placeholder={current?.hasKey ? "saved - leave empty to keep" : "paste your key"} value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="llm-model" className="text-xs text-muted-foreground">
-            Model
-          </Label>
-          <Input id="llm-model" className="font-mono" placeholder="server default" value={model} onChange={(e) => setModel(e.target.value)} />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="llm-host" className="text-xs text-muted-foreground">
-            Host
-          </Label>
-          <Input id="llm-host" className="font-mono" value={host} onChange={(e) => setHost(e.target.value)} />
-        </div>
-      </div>
+      <ModelSettings id="llm" value={llm} onChange={set} kept={kept} serverDefault />
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={save} disabled={working !== null || (!apiKey.trim() && !current)}>
+        <Button size="sm" onClick={save} disabled={working !== null || (!llm.apiKey.trim() && !llm.keyFrom && !current)}>
           {working === "save" ? "Checking your key…" : current ? "Update" : "Save key"}
         </Button>
         {current ? (

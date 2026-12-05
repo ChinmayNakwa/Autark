@@ -23,6 +23,17 @@ export interface ChainStep {
   key: string;
 }
 
+/** An optional last step that hires no seller: the owner's own model writes the chain's answer from the steps' outputs. */
+export interface ChainFinish {
+  /** OpenAI-compatible API root, as checkHost returns it. */
+  host: string;
+  model: string;
+  /** The owner's instructions to the model (its system prompt). */
+  prompt: string;
+  /** The owner's API key for that host, encrypted; null when the host needs none. */
+  keyEnc: string | null;
+}
+
 export interface Chain {
   serviceId: string;
   /** Signed-in wallet that owns the listing (lower case); its agent wallet pays the steps and receives the earnings. */
@@ -30,9 +41,16 @@ export interface Chain {
   steps: ChainStep[];
   /** Most this chain may spend on its steps for one request, in base units of the payment asset. */
   subBudget: bigint;
+  finish?: ChainFinish;
 }
 
-const rowToChain = (r: any): Chain => ({ serviceId: r.service_id, owner: r.owner, steps: JSON.parse(r.steps_json), subBudget: BigInt(r.sub_budget) });
+const rowToChain = (r: any): Chain => ({
+  serviceId: r.service_id,
+  owner: r.owner,
+  steps: JSON.parse(r.steps_json),
+  subBudget: BigInt(r.sub_budget),
+  ...(r.finish_json ? { finish: { ...JSON.parse(r.finish_json), keyEnc: r.finish_key_enc ?? null } } : {}),
+});
 
 export const getChain = (serviceId: string): Chain | undefined => {
   const r = db.prepare("SELECT * FROM chain_sellers WHERE service_id = ?").get(serviceId);
@@ -145,7 +163,15 @@ export function settleFailures(serviceId: string, payer: string, sinceIso: strin
 
 export function upsertChain(c: Chain) {
   db.prepare(
-    `INSERT INTO chain_sellers (service_id, owner, steps_json, sub_budget) VALUES (?,?,?,?)
-     ON CONFLICT(service_id) DO UPDATE SET steps_json=excluded.steps_json, sub_budget=excluded.sub_budget`,
-  ).run(c.serviceId, c.owner.toLowerCase(), JSON.stringify(c.steps), c.subBudget.toString());
+    `INSERT INTO chain_sellers (service_id, owner, steps_json, sub_budget, finish_json, finish_key_enc) VALUES (?,?,?,?,?,?)
+     ON CONFLICT(service_id) DO UPDATE SET steps_json=excluded.steps_json, sub_budget=excluded.sub_budget,
+       finish_json=excluded.finish_json, finish_key_enc=excluded.finish_key_enc`,
+  ).run(
+    c.serviceId,
+    c.owner.toLowerCase(),
+    JSON.stringify(c.steps),
+    c.subBudget.toString(),
+    c.finish ? JSON.stringify({ host: c.finish.host, model: c.finish.model, prompt: c.finish.prompt }) : null,
+    c.finish?.keyEnc ?? null,
+  );
 }

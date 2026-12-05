@@ -8,7 +8,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowRightIcon, MenuIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { NAV_ITEMS } from "@/lib/nav";
+import { isActive, NAV_SECTIONS } from "@/lib/nav";
 import { fadeUp, stagger, transition } from "@/lib/motion";
 import { LogoLockup } from "./logo";
 
@@ -54,31 +54,37 @@ export function MobileMenu() {
                   </Dialog.Close>
                 </div>
 
-                <motion.nav
-                  variants={list}
-                  initial="hidden"
-                  animate="show"
-                  className="flex flex-1 flex-col gap-1 overflow-y-auto px-4 py-6"
-                >
-                  {NAV_ITEMS.map((item) => {
-                    const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-                    return (
-                      <motion.div key={item.href} variants={fadeUp}>
-                        <Link
-                          href={item.href}
-                          onClick={close}
-                          aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "flex items-center justify-between border-b border-border/60 py-4 font-display text-4xl",
-                            active ? "text-primary" : "text-foreground",
-                          )}
-                        >
-                          {item.label}
-                          <ArrowRightIcon className="size-5 opacity-50" />
-                        </Link>
+                <motion.nav variants={list} initial="hidden" animate="show" className="flex flex-1 flex-col gap-1 overflow-y-auto px-4 py-6">
+                  {NAV_SECTIONS.flatMap((section) => [
+                    section.items.length > 1 ? (
+                      <motion.div
+                        key={`h-${section.label}`}
+                        variants={fadeUp}
+                        className="pt-4 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                      >
+                        {section.label}
                       </motion.div>
-                    );
-                  })}
+                    ) : null,
+                    ...section.items.map((item) => {
+                      const active = isActive(pathname, item.href);
+                      return (
+                        <motion.div key={item.href} variants={fadeUp}>
+                          <Link
+                            href={item.href}
+                            onClick={close}
+                            aria-current={active ? "page" : undefined}
+                            className={cn(
+                              "flex items-center justify-between border-b border-border/60 py-4 font-display text-4xl",
+                              active ? "text-primary" : "text-foreground",
+                            )}
+                          >
+                            {item.label}
+                            <ArrowRightIcon className="size-5 opacity-50" />
+                          </Link>
+                        </motion.div>
+                      );
+                    }),
+                  ])}
                 </motion.nav>
               </motion.div>
             </Dialog.Content>

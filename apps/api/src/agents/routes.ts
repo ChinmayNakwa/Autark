@@ -6,7 +6,7 @@ import { isHederaAccount } from "../auth/hedera.js";
 import { fundingTransaction, operatorConfigured } from "../hedera/operator.js";
 import { hasActiveRun } from "../buyer/scout.js";
 import { hasActiveChain } from "../chains/chains.js";
-import { HostedError } from "../hosted/agents.js";
+import { HostedError, listModels, savedKeys } from "../hosted/agents.js";
 import { clearPlannerLlm, plannerLlmInfo, savePlannerLlm } from "./llm.js";
 import { capForWallet } from "../x402/spendCap.js";
 import { AgentWalletError, agentAccountId, agentEvmAddress, createAgentAccount, ensureAgentWallet, listWithdrawals, usdcBalance, withdraw } from "./wallet.js";
@@ -43,7 +43,7 @@ agent.get("/", async (c) => {
       balanceUsdc: balance === null ? null : fromUnits(balance),
       balanceError,
       spendCap: capForWallet(address).status(),
-      // The user's own Ollama settings for planning (never the key); null = their runs plan on the server's key.
+      // The user's own model provider settings for planning (never the key); null = their runs plan on the server's key.
       plannerLlm: plannerLlmInfo(me),
       explorer: hashscan(`account/${address}`),
       withdrawals: listWithdrawals(address).slice(0, 10).map((w) => ({ ...w, amount_usdc: fromUnits(w.amount), explorer: w.tx_hash ? EXPLORER_TX + mirrorTransactionId(w.tx_hash) : null })),
@@ -99,7 +99,7 @@ agent.post("/withdraw", async (c) => {
   }
 });
 
-/** Save (and check with one tiny call) the signed-in user's own Ollama key, host and model for Scout's planning. */
+/** Save (and check with one tiny call) the signed-in user's own model key, host and model for Scout's planning. */
 agent.put("/llm", async (c) => {
   const me = currentUser(c);
   if (!me) return c.json({ error: "sign in with your wallet first" }, 401);
@@ -109,6 +109,27 @@ agent.put("/llm", async (c) => {
   } catch (err: any) {
     if (err instanceof HostedError) return c.json({ error: err.message }, err.status);
     if (err?.name === "ZodError") return c.json({ error: "invalid settings", issues: err.issues }, 400);
+    throw err;
+  }
+});
+
+/** The API keys this wallet saved (planning key, LLM agents, chains), by reference and host. Never the keys. */
+agent.get("/keys", (c) => {
+  const me = currentUser(c);
+  if (!me) return c.json({ error: "sign in with your wallet first" }, 401);
+  return c.json({ keys: savedKeys(me) });
+});
+
+/** A provider's model list, asked with the pasted key or a saved one: { host, apiKey? , keyFrom? }. */
+agent.post("/models", async (c) => {
+  const me = currentUser(c);
+  if (!me) return c.json({ error: "sign in with your wallet first" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json(await listModels(body, me));
+  } catch (err: any) {
+    if (err instanceof HostedError) return c.json({ error: err.message }, err.status);
+    if (err?.name === "ZodError") return c.json({ error: "invalid request", issues: err.issues }, 400);
     throw err;
   }
 });

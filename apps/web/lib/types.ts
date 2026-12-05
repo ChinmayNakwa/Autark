@@ -465,6 +465,8 @@ export interface ChainInfo {
   subBudget: string;
   hires: string[];
   stats: ChainStats;
+  /** The optional last step written by the owner's own model (never the key). */
+  finish: { host: string; model: string; prompt: string; hasKey: boolean } | null;
 }
 
 export interface ChainQuote {
@@ -484,6 +486,8 @@ export interface ChainQuote {
 
 export interface ChainTestResult {
   output: {
+    /** Written by the chain owner's own model, when the chain finishes with one. */
+    answer?: string;
     result: unknown;
     steps: { service: string; output: unknown }[];
     hired: { service: string; category: string; status: string; paid: string; tx_hash?: string }[];
@@ -517,7 +521,7 @@ export interface AgentWalletInfo {
   balanceError: string | null;
   spendCap: SpendCapStatus;
   explorer: string;
-  /** The user's own Ollama settings for planning (never the key). null = their runs plan on the server's key. */
+  /** The user's own model provider settings for planning (never the key). null = their runs plan on the server's key. */
   plannerLlm: { host: string; model: string; hasKey: boolean } | null;
   withdrawals: { id: number; ts: string; amount_usdc: string; status: "settled" | "failed" | "unknown"; tx_hash: string | null; explorer: string | null; reason: string | null }[];
 }

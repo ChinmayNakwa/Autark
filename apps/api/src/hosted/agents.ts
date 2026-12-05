@@ -3,12 +3,16 @@ import { z } from "zod";
 import { ASSET_SYMBOL, config, fromUnits, MAX_PRICE_UNITS } from "../config.js";
 import { decryptSecret, encryptSecret, SecretsError, secretsConfigured } from "../crypto/secrets.js";
 import { db } from "../db.js";
-import { chat } from "../llm.js";
+import { apiBase, chat } from "../llm.js";
 import { endpointBlockedReason } from "../registry/probe.js";
 import { getService, registerForWallet, type Service, slug, walletOwner } from "../registry/store.js";
 import { paidRoute, ServiceError } from "../x402/paidRoute.js";
 
 export const DEFAULT_HOST = "https://ollama.com";
+
+/** Ollama cloud refuses every call without a key, whichever path the host was given with. */
+export const needsOllamaKey = (host: string, keyEnc: string | null | undefined) => !keyEnc && new URL(host).origin === DEFAULT_HOST;
+const OLLAMA_KEY_MISSING = "Ollama cloud needs your API key (ollama.com/settings/keys)";
 export const MAX_TEXT_CHARS = 4000;
 export const MAX_ANSWER_CHARS = 20_000;
 export const MAX_PROMPT_CHARS = 4000;
@@ -55,6 +59,121 @@ export function listHostedFor(wallet: string): Record<string, { host: string; mo
   return Object.fromEntries(rows.map((a) => [a.serviceId, { host: a.host, model: a.model, systemPrompt: a.systemPrompt, hasKey: Boolean(a.apiKeyEnc) }]));
 }
 
+// ---- saved keys and model lists (the planner key, LLM agents and chains share them) -------------------------------
+
+/** A key the wallet already saved, by reference: what it is for and the host it belongs to. Never the key itself. */
+export interface SavedKey {
+  ref: string;
+  label: string;
+  host: string;
+}
+
+/** "planner", "agent:<id>" or "chain:<id>": where a saved key lives. */
+export const keyRef = z.string().regex(/^(planner|agent:[a-z0-9-]{2,64}|chain:[a-z0-9-]{2,64})$/, "unknown saved key");
+
+/** Every API key this wallet has saved, so a form can offer "use the key I saved for ..." instead of pasting it again. */
+export function savedKeys(wallet: string): SavedKey[] {
+  const who = wallet.toLowerCase();
+  const out: SavedKey[] = [];
+  const me = db.prepare("SELECT llm_host, llm_model, llm_key_enc FROM users WHERE address = ?").get(who) as
+    | { llm_host: string | null; llm_model: string | null; llm_key_enc: string | null }
+    | undefined;
+  if (me?.llm_key_enc && me.llm_host) out.push({ ref: "planner", label: `your planning key (${me.llm_model})`, host: me.llm_host });
+  for (const r of db.prepare("SELECT service_id, host, model FROM hosted_sellers WHERE owner = ? AND api_key_enc IS NOT NULL ORDER BY service_id").all(who) as {
+    service_id: string;
+    host: string;
+    model: string;
+  }[])
+    out.push({ ref: `agent:${r.service_id}`, label: `LLM agent ${r.service_id} (${r.model})`, host: r.host });
+  for (const r of db.prepare("SELECT service_id, finish_json FROM chain_sellers WHERE owner = ? AND finish_key_enc IS NOT NULL ORDER BY service_id").all(who) as {
+    service_id: string;
+    finish_json: string;
+  }[]) {
+    const f = JSON.parse(r.finish_json) as { host: string; model: string };
+    out.push({ ref: `chain:${r.service_id}`, label: `chain ${r.service_id} (${f.model})`, host: f.host });
+  }
+  return out;
+}
+
+/**
+ * The encrypted key a reference names. Only this wallet's own keys, and only for the host the key was saved for: a key
+ * is never sent to a provider other than its own.
+ */
+export function keyFromRef(wallet: string, ref: string, host: string): string {
+  const who = wallet.toLowerCase();
+  let saved: { host: string; keyEnc: string | null } | undefined;
+  if (ref === "planner") {
+    const r = db.prepare("SELECT llm_host, llm_key_enc FROM users WHERE address = ?").get(who) as { llm_host: string | null; llm_key_enc: string | null } | undefined;
+    if (r?.llm_host) saved = { host: r.llm_host, keyEnc: r.llm_key_enc };
+  } else if (ref.startsWith("agent:")) {
+    const a = getHosted(ref.slice(6));
+    if (a && a.owner === who) saved = { host: a.host, keyEnc: a.apiKeyEnc };
+  } else if (ref.startsWith("chain:")) {
+    const r = db.prepare("SELECT finish_json, finish_key_enc FROM chain_sellers WHERE service_id = ? AND owner = ?").get(ref.slice(6), who) as
+      | { finish_json: string | null; finish_key_enc: string | null }
+      | undefined;
+    if (r?.finish_json) saved = { host: (JSON.parse(r.finish_json) as { host: string }).host, keyEnc: r.finish_key_enc };
+  }
+  if (!saved?.keyEnc) throw new HostedError("that saved key was not found; paste the key instead");
+  if (saved.host !== host) throw new HostedError(`that saved key belongs to ${saved.host}; pick that provider or paste a key for ${host}`);
+  return saved.keyEnc;
+}
+
+const modelsForm = z.object({
+  host: z.string().trim(),
+  apiKey: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .transform((k) => k || undefined),
+  keyFrom: keyRef.optional(),
+});
+const MODELS_LIMIT = 30;
+const MODELS_WINDOW_MS = 3_600_000;
+const modelsLog = new Map<string, number[]>();
+
+/** The models a provider offers (GET <api>/models), with the pasted key or a saved one, so a form can offer a dropdown. */
+export async function listModels(raw: unknown, wallet: string, now = Date.now()): Promise<{ models: string[] }> {
+  const f = modelsForm.parse(raw);
+  const who = wallet.toLowerCase();
+  const recent = (modelsLog.get(who) ?? []).filter((t) => now - t < MODELS_WINDOW_MS);
+  if (recent.length >= MODELS_LIMIT) throw new HostedError(`at most ${MODELS_LIMIT} model lists per hour`, 429);
+  modelsLog.set(who, [...recent, now]);
+
+  const host = await checkHost(f.host);
+  let apiKey = f.apiKey ?? "";
+  if (!apiKey && f.keyFrom) {
+    try {
+      apiKey = decryptSecret(keyFromRef(who, f.keyFrom, host));
+    } catch (err) {
+      if (err instanceof HostedError) throw err;
+      throw new HostedError("that saved key cannot be read; paste the key instead", 409);
+    }
+  }
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (apiKey) {
+    headers.authorization = `Bearer ${apiKey}`;
+    // Anthropic's own model list takes its native key header; its chat endpoint accepts the bearer token.
+    if (new URL(host).hostname === "api.anthropic.com") Object.assign(headers, { "x-api-key": apiKey, "anthropic-version": "2023-06-01" });
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase(host)}/models`, { headers, redirect: "error", signal: AbortSignal.timeout(10_000) });
+  } catch (err: any) {
+    throw new HostedError(`could not reach ${host}: ${redact(String(err?.message ?? err), apiKey).slice(0, 160)}`, 502);
+  }
+  if (!res.ok) throw new HostedError(`${host} answered ${res.status} when asked for its models${res.status === 401 || res.status === 403 ? ": check the API key" : ""}`, 502);
+  const body = (await res.json().catch(() => null)) as { data?: unknown; models?: unknown } | null;
+  const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
+  const ids = list
+    .map((m: any) => (typeof m === "string" ? m : (m?.id ?? m?.name)))
+    .filter((id: unknown): id is string => typeof id === "string")
+    .map((id: string) => id.replace(/^models\//, ""))
+    .filter((id: string) => /^[\w.:/-]{1,80}$/.test(id));
+  return { models: [...new Set(ids)].sort().slice(0, 500) };
+}
+
 /** The fixed request/answer shape of every LLM agent. The description is in the schema so each agent is its own kind of job to a buyer. */
 export const agentInputSchema = (description: string) => ({
   type: "object",
@@ -83,6 +202,8 @@ const modelSettings = {
     .max(500)
     .optional()
     .transform((k) => k || undefined),
+  /** Use a key this wallet already saved (for the same host) instead of pasting it. */
+  keyFrom: keyRef.optional(),
 };
 
 const agentForm = z.object({
@@ -99,18 +220,27 @@ const agentForm = z.object({
   ...modelSettings,
 });
 
-/** A model host must be a public https origin, checked again on every call (DNS can change). */
+/**
+ * A model host must be a public https URL, checked again on every call (DNS can change). It is an OpenAI-compatible API
+ * root: a bare origin is an Ollama server (the client adds /v1), and a path is kept as given, so providers whose API lives
+ * elsewhere work too (Groq /openai/v1, OpenRouter /api/v1, Gemini /v1beta/openai). A pasted ".../chat/completions" is
+ * trimmed back to the root.
+ */
 export async function checkHost(raw: string): Promise<string> {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new HostedError("host must be a URL like https://ollama.com");
+    throw new HostedError("host must be a URL like https://api.openai.com/v1");
   }
   if (url.protocol !== "https:") throw new HostedError("host must use https");
+  if (url.username || url.password) throw new HostedError("host must not contain a username or password; put the key in the API key field");
+  if (url.search || url.hash) throw new HostedError("host must not have a query string or fragment");
+  const path = url.pathname.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  if (path.length > 100 || !/^(\/[\w.-]+)*$/.test(path)) throw new HostedError("host path may only contain letters, numbers and . _ - separated by /");
   const blocked = await endpointBlockedReason(url.origin, false);
   if (blocked) throw new HostedError(`host not allowed: ${blocked.replace("endpoint", "host")}`);
-  return url.origin;
+  return url.origin + path;
 }
 
 const redact = (text: string, secret: string) => (secret ? text.split(secret).join("***") : text);
@@ -178,9 +308,11 @@ export async function saveAgent(raw: unknown, wallet: string): Promise<{ service
   const previous = existing?.owner === owner ? getHosted(id) : undefined;
   if (existing?.owner === owner && !previous) throw new HostedError(`"${id}" is already one of your custom-endpoint listings; choose another name`, 409);
 
-  let apiKeyEnc = previous?.apiKeyEnc ?? null;
+  // A saved key belongs to the provider it was saved for: moving to another host needs that host's key.
+  let apiKeyEnc = previous?.host === host ? previous.apiKeyEnc : null;
+  if (f.keyFrom) apiKeyEnc = keyFromRef(wallet, f.keyFrom, host);
   if (f.apiKey) apiKeyEnc = encryptSecret(f.apiKey);
-  if (!apiKeyEnc && host === DEFAULT_HOST) throw new HostedError("Ollama cloud needs your API key (ollama.com/settings/keys)");
+  if (needsOllamaKey(host, apiKeyEnc)) throw new HostedError(OLLAMA_KEY_MISSING);
 
   const service = registerForWallet(
     {
@@ -218,8 +350,14 @@ export async function testAgent(raw: unknown, wallet: string, now = Date.now()):
 
   const host = await checkHost(f.host);
   const stored = f.id && getService(f.id)?.owner === walletOwner(wallet) ? getHosted(f.id) : undefined;
-  const apiKeyEnc = f.apiKey ? encryptSecret(f.apiKey) : (stored?.apiKeyEnc ?? null);
-  if (!apiKeyEnc && host === DEFAULT_HOST) throw new HostedError("Ollama cloud needs your API key (ollama.com/settings/keys)");
+  const apiKeyEnc = f.apiKey
+    ? encryptSecret(f.apiKey)
+    : f.keyFrom
+      ? keyFromRef(wallet, f.keyFrom, host)
+      : stored?.host === host
+        ? stored.apiKeyEnc
+        : null;
+  if (needsOllamaKey(host, apiKeyEnc)) throw new HostedError(OLLAMA_KEY_MISSING);
   const started = Date.now();
   try {
     const out = await askModel({ host, model: f.model, systemPrompt: f.systemPrompt, apiKeyEnc }, f.text);

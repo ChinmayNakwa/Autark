@@ -196,6 +196,13 @@ describe("LLM agent template: listing", () => {
     expect(getHosted("pirate-poet")!.apiKeyEnc).not.toBe(first);
   });
 
+  it("keeps another provider's API path, and moving to another host drops the stored key", async () => {
+    await save(aliceCookie, agent());
+    const res = await save(aliceCookie, agent({ apiKey: undefined, host: "https://api.groq.com/openai/v1" }));
+    expect(res.status).toBe(201);
+    expect(getHosted("pirate-poet")).toMatchObject({ host: "https://api.groq.com/openai/v1", apiKeyEnc: null });
+  });
+
   it("another wallet cannot take, change or delete the agent; deleting removes its settings", async () => {
     await save(aliceCookie, agent());
     expect((await save(bobCookie, agent({ price: "1" }))).status).toBe(409);
