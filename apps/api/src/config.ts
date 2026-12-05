@@ -76,6 +76,16 @@ export const config = {
     rpc: env("SEPOLIA_RPC"),
     /** The fleet's resolver (written by scripts/ens-register.ts); shown on the fleet page, not needed to read. */
     resolver: env("ENS_RESOLVER"),
+    /** Owns the fleet's resolver; the status watcher signs its `agent-status` writes with it (Sepolia gas). */
+    adminKey: env("ENS_ADMIN_KEY") as `0x${string}` | "",
+    /**
+     * The status watcher copies each agent's latest HCS status onto its name's `agent-status` record.
+     * On whenever ENS sync is on and ENS_ADMIN_KEY and ENS_RESOLVER are set; ENS_WATCH=0 turns it off.
+     */
+    get watch() {
+      return Boolean(this.enabled && this.adminKey && this.resolver && env("ENS_WATCH", "1") !== "0");
+    },
+    watchIntervalSec: Number(env("ENS_WATCH_INTERVAL_SEC", "60")),
     get enabled() {
       return Boolean(this.parent && this.rpc && env("ENS_SYNC", "1") !== "0");
     },
@@ -141,6 +151,16 @@ export const config = {
    */
   hcs: {
     ledgerTopic: env("HCS_LEDGER_TOPIC"),
+    /**
+     * The topic has no submit key, so anyone can post to it. Only messages paid for by these accounts are read
+     * (comma-separated; default: the operator, which publishes the desk's events).
+     */
+    get ledgerPublishers(): string[] {
+      return env("HCS_LEDGER_PUBLISHERS", env("HEDERA_OPERATOR_ID"))
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    },
   },
   /**
    * The CFO: the fleet's treasury agent. It holds the reserve in its own account (CFO_ACCOUNT_ID / CFO_PRIVATE_KEY),

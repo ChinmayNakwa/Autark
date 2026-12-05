@@ -7,7 +7,7 @@ import { FleetCard } from "@/components/fleet/fleet-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNow } from "@/lib/clock";
 import { ago, clock, short, usdc } from "@/lib/format";
-import { useFleet } from "@/lib/hooks";
+import { useEnsWatcher, useFleet } from "@/lib/hooks";
 import { useRail } from "@/lib/use-rail";
 
 const etherscan = (address: string) => `https://sepolia.etherscan.io/address/${address}`;
@@ -16,6 +16,8 @@ export default function FleetPage() {
   const symbol = useRail().asset.symbol;
   const now = useNow(5000);
   const { data, error, isLoading } = useFleet();
+  const watcher = useEnsWatcher().data;
+  const run = watcher?.lastRun && "claims" in watcher.lastRun ? watcher.lastRun : null;
   const members = data?.members ?? [];
   const healthy = members.filter((m) => m.problems.length === 0).length;
   const following = members.filter((m) => m.listing?.follows).length;
@@ -82,6 +84,71 @@ export default function FleetPage() {
         {data?.enabled && !isLoading && members.length === 0 ? (
           <p className="text-sm text-muted-foreground">No names read yet: the first read runs when the API starts.</p>
         ) : null}
+      </section>
+
+      <section className="mt-10">
+        <h2 className="text-2xl">Status from the agents' own books</h2>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+          Each agent publishes its status (active, paused, insolvent) to HCS topic{" "}
+          <span className="font-mono text-foreground">{watcher?.topic ?? "—"}</span>. The watcher copies the latest one onto
+          the name&apos;s <span className="font-mono text-foreground">agent-status</span> record, so anyone resolving the name
+          refuses to pay an agent that cannot deliver. Only messages from the fleet&apos;s publishers (
+          <span className="font-mono text-foreground">{watcher?.publishers.join(", ") || "—"}</span>) count: the topic has no
+          submit key.
+        </p>
+        {watcher && !watcher.enabled ? (
+          <p className="mt-4 rounded-xl border border-border bg-card/60 px-4 py-3 text-sm text-muted-foreground">
+            The watcher is off: it needs ENS sync, ENS_ADMIN_KEY and ENS_RESOLVER.
+          </p>
+        ) : null}
+        {watcher?.lastRun ? (
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-muted-foreground">
+            <span>last checked {ago(watcher.lastRun.at, now || Date.parse(watcher.lastRun.at))} · every {watcher.intervalSec}s</span>
+            {"error" in watcher.lastRun ? <span className="text-bad">failed: {watcher.lastRun.error}</span> : null}
+            {run ? (
+              <>
+                <span>
+                  read from {run.ledger.source === "hcs" ? `HCS (to #${run.ledger.lastSequence ?? "?"})` : "the local copy"}
+                </span>
+                {run.ledger.untrusted ? <span className="text-warn">{run.ledger.untrusted} message(s) from other accounts ignored</span> : null}
+                {run.claims.map((c) => (
+                  <span key={c.agent}>
+                    {c.agent}: {c.status} at {clock(c.ts)}
+                  </span>
+                ))}
+                {run.skips.map((s) => (
+                  <span key={s.name}>
+                    {s.name}: {s.reason}
+                  </span>
+                ))}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+        {watcher?.writes.length ? (
+          <ul className="mt-4 divide-y divide-border rounded-xl border border-border">
+            {watcher.writes.map((w) => (
+              <li key={w.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-4">
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{clock(w.ts)}</span>
+                <span className="shrink-0 font-mono text-xs">{w.name}</span>
+                <span className={`text-xs ${w.ok ? "" : "text-bad"}`}>
+                  {w.from ?? "unset"} → {w.to}
+                  {w.runwayHours !== null ? ` (runway ${w.runwayHours} h)` : ""}
+                  {w.error ? `: ${w.error}` : ""}
+                </span>
+                {w.url ? (
+                  <a href={w.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground">
+                    {short(w.tx ?? "")} <ExternalLinkIcon className="size-3" />
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-4 rounded-xl border border-border bg-card/60 px-4 py-3 text-sm text-muted-foreground">
+            No status changes written yet: every agent&apos;s name already matches what it last published.
+          </p>
+        )}
       </section>
 
       <section className="mt-10">

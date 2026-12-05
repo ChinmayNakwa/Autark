@@ -57,6 +57,8 @@ let reader: Reader = defaultReader;
 export function setEnsReader(r: Reader | null) {
   reader = r ?? defaultReader;
   cache.clear();
+  lastFleet = null;
+  firstRead = null;
 }
 
 export interface EnsRow {
@@ -82,6 +84,11 @@ type SyncState = { at: string; summary?: SyncSummary; error?: string };
 let lastSync: SyncState | null = null;
 /** The fleet as the last successful sync read it from Sepolia: what the fleet page shows. */
 let lastFleet: { at: string; agents: ResolvedAgent[] } | null = null;
+/** The fleet as last read (null before the first sync), for the status watcher. */
+export const fleetSnapshot = () => lastFleet;
+/** One name's records read now, bypassing every cache. */
+export const readAgentNow = (name: string) => reader.agent(name);
+
 export const ensStatus = () => ({ enabled: config.ens.enabled, parent: config.ens.parent || null, lastSync, names: ensRows() });
 
 /**
@@ -129,32 +136,64 @@ export async function syncEnsFleet(parent = config.ens.parent): Promise<SyncSumm
   return summary;
 }
 
+/**
+ * Which listings are fleet members is only known once the fleet has been read. A process that has not read it yet
+ * (a script, or the API in its first seconds) reads it before paying anyone, rather than treating every listing as
+ * outside the fleet. One read is shared by all payments waiting on it; a failed read is retried by the next payment.
+ */
+let firstRead: Promise<void> | null = null;
+async function knowFleet(): Promise<void> {
+  if (!config.ens.enabled || lastFleet) return;
+  firstRead ??= syncEnsFleet().then(
+    () => undefined,
+    (err) => {
+      firstRead = null;
+      throw err;
+    },
+  );
+  await firstRead;
+}
+
 const CACHE_MS = 30_000;
 const cache = new Map<string, { at: number; agent: ResolvedAgent }>();
 
 /**
  * Before paying a fleet member: its name's current records must be healthy and name the payee the listing pays.
- * Returns why the payment must not happen, or null. A listing outside the fleet is not checked here.
+ * Returns why the payment must not happen, or null. A listing outside the fleet is not checked here. With ENS on, the
+ * fleet is read first if this process has not read it yet, so a fresh process cannot skip the check.
  * If Sepolia cannot be read, the records from the last sync decide (they were checked when they were read).
  */
 export async function ensRefusal(service: Pick<Service, "id" | "payTo">): Promise<string | null> {
+  try {
+    await knowFleet();
+  } catch (err: any) {
+    // Rows from an earlier run still say who is in the fleet; with none, membership is unknown, so nothing is paid.
+    if (!ensRows().length) {
+      return `ens: the fleet's names could not be read (${String(err?.message ?? err).slice(0, 120)}), so it is unknown whether this listing must match one; nothing was signed`;
+    }
+  }
+  // A name stands for a listing by its id. The stored row needs the listing in this database; a process paying a
+  // listing it fetched from elsewhere (a script) has no such row, so the names it just read are checked too.
   const row = ensRowFor(service.id);
-  if (!row) return null;
+  const read = row ? null : (lastFleet?.agents.find((a) => a.context?.id === service.id) ?? null);
+  const name = row?.name ?? read?.name;
+  if (!name) return null;
   let agent: ResolvedAgent | null = null;
-  const hit = cache.get(row.name);
+  const hit = cache.get(name);
   if (hit && Date.now() - hit.at < CACHE_MS) agent = hit.agent;
   else {
     try {
-      agent = await reader.agent(row.name);
-      cache.set(row.name, { at: Date.now(), agent });
+      agent = await reader.agent(name);
+      cache.set(name, { at: Date.now(), agent });
     } catch (err: any) {
-      log("warn", "ens: could not read a fleet name, using the last sync", { name: row.name, error: String(err?.message ?? err).slice(0, 160) });
+      log("warn", "ens: could not read a fleet name, using the last sync", { name, error: String(err?.message ?? err).slice(0, 160) });
     }
   }
-  const problems: string[] = agent ? agent.problems : JSON.parse(row.problems);
-  const payTo = agent ? agent.payTo : row.pay_to;
-  if (problems.length) return `ens: ${row.name} cannot be hired: ${problems.join("; ")}`;
-  if (payTo !== service.payTo) return `ens: ${row.name} names ${payTo} as its payee, but this listing pays ${service.payTo}; nothing was signed`;
+  agent ??= read;
+  const problems: string[] = agent ? agent.problems : JSON.parse(row!.problems);
+  const payTo = agent ? agent.payTo : row!.pay_to;
+  if (problems.length) return `ens: ${name} cannot be hired: ${problems.join("; ")}`;
+  if (payTo !== service.payTo) return `ens: ${name} names ${payTo} as its payee, but this listing pays ${service.payTo}; nothing was signed`;
   return null;
 }
 

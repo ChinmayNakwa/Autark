@@ -597,6 +597,27 @@ export interface FleetMember {
   sales: { calls: number; paid: string };
 }
 
+/** The ENS status watcher: each agent's HCS status copied onto its name's agent-status record. */
+export interface EnsWatcherView {
+  enabled: boolean;
+  intervalSec: number;
+  topic: string | null;
+  publishers: string[];
+  minGapMin: number;
+  lastRun:
+    | {
+        at: string;
+        ledger: { source: "hcs" | "local"; topic: string | null; lastSequence: number | null; untrusted: number };
+        claims: { agent: string; status: string; ts: string; runwayHours: number }[];
+        written: { name: string; from: string | null; to: string; tx: string }[];
+        failed: { name: string; to: string; error: string; tx: string | null }[];
+        skips: { name: string; reason: string }[];
+      }
+    | { at: string; error: string }
+    | null;
+  writes: { id: number; ts: string; name: string; from: string | null; to: string; claimTs: string; runwayHours: number | null; ok: boolean; error: string | null; tx: string | null; url: string | null }[];
+}
+
 export interface FleetView {
   enabled: boolean;
   parent: string | null;
@@ -657,7 +678,7 @@ export interface CfoView {
   intervalMin: number;
   auditTopic: string | null;
   auditExplorer: string | null;
-  ledger: { source: "hcs" | "local"; topic: string | null; lastSequence: number | null; events: number };
+  ledger: { source: "hcs" | "local"; topic: string | null; lastSequence: number | null; events: number; untrusted: number };
   data: CfoDataReceipt;
   positions: { liquidHbar: number; stakedHbar: number; xsauce: number; sauceValue: number; valuedBy: "v2" | "v1" | "unknown" | "none" };
   agents: {

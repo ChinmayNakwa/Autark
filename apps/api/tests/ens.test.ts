@@ -1,6 +1,7 @@
 import type { ResolvedAgent } from "@autark/ens";
 import { BudgetLedger } from "@autark/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { config } from "../src/config.js";
 import { db } from "../src/db.js";
 import { ensRefusal, ensRows, fleetView, setEnsReader, syncEnsFleet } from "../src/registry/ens.js";
 import { getService, upsertService } from "../src/registry/store.js";
@@ -172,5 +173,56 @@ describe("fleet page", () => {
     expect(v.members[0].listing).toMatchObject({ payTo: "0.0.6666", follows: false });
     expect(v.refusals).toHaveLength(1);
     expect(v.refusals[0]).toMatchObject({ serviceId: "test-fx", reason: expect.stringMatching(/^ens: fx.autark.eth names 0.0.1001/) });
+  });
+});
+
+describe("a process that has not read the fleet yet", () => {
+  const ens = config.ens as { parent: string; rpc: string };
+  const saved = { parent: ens.parent, rpc: ens.rpc };
+  beforeEach(() => {
+    // ENS on, as in a script started with the API's .env, and nothing read yet: the case that paid a paused agent.
+    ens.parent = "autark.eth";
+    ens.rpc = "http://sepolia.test";
+    db.exec("DELETE FROM ens_names");
+  });
+  afterEach(() => {
+    ens.parent = saved.parent;
+    ens.rpc = saved.rpc;
+  });
+
+  it("reads the fleet before deciding, so a paused member is still refused", async () => {
+    setEnsReader({ fleet: async () => [agent({ status: "paused", problems: ["status is paused"] })], agent: async () => agent({ status: "paused", problems: ["status is paused"] }) });
+    expect(await ensRefusal({ id: "test-fx", payTo: "0.0.1001" })).toMatch(/fx.autark.eth cannot be hired: status is paused/);
+    expect(ensRows().map((r) => r.service_id)).toEqual(["test-fx"]);
+  });
+
+  it("refuses when the fleet cannot be read and no earlier read says who is in it, then retries", async () => {
+    let reads = 0;
+    setEnsReader({
+      fleet: async () => {
+        reads++;
+        if (reads === 1) throw new Error("sepolia down");
+        return [agent()];
+      },
+      agent: async () => agent(),
+    });
+    expect(await ensRefusal({ id: "test-fx", payTo: "0.0.1001" })).toMatch(/could not be read \(sepolia down\).*nothing was signed/);
+    expect(await ensRefusal({ id: "test-fx", payTo: "0.0.1001" })).toBeNull();
+    expect(reads).toBe(2);
+  });
+
+  it("checks a listing this database does not hold against the names it read", async () => {
+    db.exec("DELETE FROM services");
+    const paused = agent({ id: "remote-desk", name: "brief.autark.eth", status: "paused", problems: ["status is paused"] });
+    setEnsReader({ fleet: async () => [paused], agent: async () => paused });
+    expect(await ensRefusal({ id: "remote-desk", payTo: "0.0.1001" })).toMatch(/brief.autark.eth cannot be hired: status is paused/);
+    expect(await ensRefusal({ id: "someone-else", payTo: "0.0.1001" })).toBeNull();
+  });
+
+  it("one read serves every payment waiting on it", async () => {
+    let reads = 0;
+    setEnsReader({ fleet: async () => (reads++, [agent()]), agent: async () => agent() });
+    await Promise.all([1, 2, 3].map(() => ensRefusal({ id: "test-fx", payTo: "0.0.1001" })));
+    expect(reads).toBe(1);
   });
 });

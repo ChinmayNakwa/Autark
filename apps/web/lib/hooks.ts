@@ -5,6 +5,7 @@ import type {
   CfoView,
   AttackSummary,
   CompareResponse,
+  EnsWatcherView,
   FleetView,
   Info,
   QueueStatus,
@@ -79,6 +80,10 @@ export function useAgentWallet(enabled: boolean) {
 /** The agent fleet on ENS: each name's records, the listing it drives, and what the ENS check refused. */
 export function useCfo() {
   return useSWR<CfoView>("/registry/cfo", fetcher, { refreshInterval: 15000 });
+}
+
+export function useEnsWatcher() {
+  return useSWR<EnsWatcherView>("/registry/ens/watcher", fetcher, { refreshInterval: 10000 });
 }
 
 export function useFleet() {

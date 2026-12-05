@@ -154,7 +154,7 @@ export interface Picture {
   book: Book;
   xsauce: VenueHealth;
   bonzo: VenueHealth;
-  ledger: { source: "hcs" | "local"; topic: string | null; lastSequence: number | null; events: number };
+  ledger: { source: "hcs" | "local"; topic: string | null; lastSequence: number | null; events: number; untrusted: number };
   data: DataReceipt;
   policy: Policy;
 }
@@ -191,7 +191,7 @@ export async function gather(opts: { drill?: DrillKind | null; buy?: boolean } =
     book: { cfoHbar: positions.cfoHbar, stakedHbar: positions.stakedHbar, agents },
     xsauce,
     bonzo: assessBonzo(market),
-    ledger: { source: ledger.source, topic: ledger.topic, lastSequence: ledger.lastSequence, events: ledger.events.length },
+    ledger: { source: ledger.source, topic: ledger.topic, lastSequence: ledger.lastSequence, events: ledger.events.length, untrusted: ledger.untrusted },
     data: bought.receipt,
     policy,
   };

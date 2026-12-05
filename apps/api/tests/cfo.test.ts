@@ -407,6 +407,7 @@ describe("bug fixes", () => {
     (config.hcs as { ledgerTopic: string }).ledgerTopic = "0.0.42";
     const msg = (seq: number) => ({
       sequence_number: seq,
+      payer_account_id: "0.0.7",
       message: Buffer.from(JSON.stringify({ v: 1, ts: new Date(NOW + seq * 1000).toISOString(), agent: DESK, kind: "cogs", amountUnits: String(seq) })).toString("base64"),
     });
     const urls: string[] = [];
@@ -417,7 +418,7 @@ describe("bug fixes", () => {
       return new Response(JSON.stringify(body));
     }) as typeof fetch;
     try {
-      const r = await readLedger({ sinceMs: NOW, fetchFn, maxPages: 2 });
+      const r = await readLedger({ sinceMs: NOW, fetchFn, maxPages: 2, publishers: ["0.0.7"] });
       expect(urls[0]).toContain("order=desc");
       expect(urls[1]).toContain("/topics/0.0.42/messages?p=2");
       expect(r.source).toBe("hcs");

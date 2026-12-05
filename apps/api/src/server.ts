@@ -15,6 +15,7 @@ import { activeSellerDefs, buildSellers, seedRegistry } from "./sellers/index.js
 import { startSellerProcesses } from "./sellers/supervisor.js";
 import { startResolver } from "./x402/resolver.js";
 import { startEnsSync } from "./registry/ens.js";
+import { startEnsWatcher } from "./registry/watcher.js";
 import { getResourceServer } from "./x402/resourceServer.js";
 import { cfoRoutes } from "./cfo/routes.js";
 import { startCfoLoop } from "./cfo/engine.js";
@@ -43,6 +44,7 @@ seedRegistry(active);
 markInterruptedRuns();
 startResolver();
 startEnsSync();
+startEnsWatcher();
 startMcpChecks();
 startCfoLoop();
 

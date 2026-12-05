@@ -21,6 +21,7 @@ import { stakeOf } from "../stake/index.js";
 import { credibilityCached, credibilityFor, ProofError, proofMessage, submitPayToProof } from "./credibility.js";
 import { CATEGORIES, deleteOwnedService, deleteService, explainRank, getService, listByOwner, listLedger, listSales, recentCalls, RegistryError, registerExternal, registerForWallet, reputationFor, searchServices, slug } from "./store.js";
 import { ensStatus, fleetView } from "./ens.js";
+import { watcherView, watchOnce } from "./watcher.js";
 import { deskRoutes } from "../desk/routes.js";
 
 export const registry = new Hono();
@@ -30,6 +31,18 @@ const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeE
 /** The ENS agent fleet: which listings follow which name, and what was wrong at the last sync. */
 registry.get("/ens", (c) => c.json(ensStatus()));
 registry.get("/ens/fleet", (c) => c.json(fleetView()));
+/** The status watcher: HCS status -> ENS agent-status, with every write it made. */
+registry.get("/ens/watcher", (c) => c.json(watcherView()));
+registry.post("/ens/watcher/run", async (c) => {
+  if (!config.adminToken) return c.json({ error: "ADMIN_TOKEN is not set" }, 503);
+  if (!safeEqual(c.req.header("x-admin-token") ?? "", config.adminToken)) return c.json({ error: "missing or wrong x-admin-token" }, 401);
+  if (!config.ens.watch) return c.json({ error: "the watcher is off (needs ENS sync, ENS_ADMIN_KEY and ENS_RESOLVER; ENS_WATCH=0 turns it off)" }, 503);
+  try {
+    return c.json(await watchOnce());
+  } catch (err: any) {
+    return c.json({ error: String(err?.message ?? err).slice(0, 300) }, 502);
+  }
+});
 
 /** Export Desk firm books (Most Profitable): P&L, runway, HCS events. */
 registry.route("/desk", deskRoutes);

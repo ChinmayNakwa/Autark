@@ -9,6 +9,8 @@ import { listDeskEvents } from "../desk/hcs.js";
  */
 export interface LedgerRead {
   events: AutarkEvent[];
+  /** Messages on the topic from accounts outside `config.hcs.ledgerPublishers`: skipped, since anyone can post. */
+  untrusted: number;
   source: "hcs" | "local";
   topic: string | null;
   lastSequence: number | null;
@@ -26,12 +28,14 @@ export function parseTopicMessage(base64: string): AutarkEvent | null {
   }
 }
 
-export async function readLedger(opts: { sinceMs: number; fetchFn?: typeof fetch; maxPages?: number }): Promise<LedgerRead> {
+export async function readLedger(opts: { sinceMs: number; fetchFn?: typeof fetch; maxPages?: number; publishers?: string[] }): Promise<LedgerRead> {
   const topic = config.hcs.ledgerTopic || null;
   const fetchFn = opts.fetchFn ?? fetch;
+  const publishers = new Set(opts.publishers ?? config.hcs.ledgerPublishers);
   if (topic) {
     try {
       const events: AutarkEvent[] = [];
+      let untrusted = 0;
       let lastSequence: number | null = null;
       const since = (opts.sinceMs / 1000).toFixed(9);
       // Newest first: if the page cap is hit, what gets left out is the oldest part of the window, never today.
@@ -39,21 +43,31 @@ export async function readLedger(opts: { sinceMs: number; fetchFn?: typeof fetch
       for (let page = 0; next && page < (opts.maxPages ?? 10); page++) {
         const res = await fetchFn(`${config.hedera.mirrorUrl}${next.replace(/^\/api\/v1/, "")}`, { signal: AbortSignal.timeout(10_000) });
         if (!res.ok) throw new Error(`mirror node ${res.status}`);
-        const body = (await res.json()) as { messages?: { message: string; sequence_number: number }[]; links?: { next?: string | null } };
+        const body = (await res.json()) as {
+          messages?: { message: string; sequence_number: number; payer_account_id?: string }[];
+          links?: { next?: string | null };
+        };
         for (const m of body.messages ?? []) {
+          // The topic has no submit key: a message from anyone else could claim any agent's status or books.
+          if (!m.payer_account_id || !publishers.has(m.payer_account_id)) {
+            untrusted++;
+            continue;
+          }
           const e = parseTopicMessage(m.message);
           if (e) events.push(e);
           if (lastSequence === null || m.sequence_number > lastSequence) lastSequence = m.sequence_number;
         }
         next = body.links?.next ?? null;
       }
-      return { events: events.reverse(), source: "hcs", topic, lastSequence };
+      return { events: events.reverse(), untrusted, source: "hcs", topic, lastSequence };
     } catch {
       // fall through to the local copy
     }
   }
+  // Stored newest first; returned oldest first, like the HCS read.
   const local = listDeskEvents(500)
+    .reverse()
     .map((r) => r.payload)
     .filter((e) => Date.parse(e.ts) >= opts.sinceMs);
-  return { events: local, source: "local", topic, lastSequence: null };
+  return { events: local, untrusted: 0, source: "local", topic, lastSequence: null };
 }
