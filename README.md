@@ -195,7 +195,6 @@ Margin stays on the desk account (`PAYTO_TRAVEL_BRIEF` / spend wallet).
 | CFO / Smartest DeFi (SaucerSwap path) | Done |
 | Bloxchain Wardens (treasury + ENS) | Live on Sepolia — see [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md) |
 
-
 ## License
 
-ISC. See `LICENSE` and `NOTICE`.
+ISC. See `LICENSE`.
