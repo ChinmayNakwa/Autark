@@ -51,6 +51,7 @@ autark.eth                      (or an event-friendly Sepolia name if taken)
 ### What makes it non-cosmetic (the qualification test)
 
 - **The desk finds its suppliers through ENS, not a database.** Shared library `resolveAgent(name)` returns endpoint, price, payTo, schema. The friend's desk calls it before every hire.
+- **The desk checks the 402 against ENS.** If the seller's 402 names a different payTo than its ENS record, the desk refuses (the marketplace's payTo-swap check, with ENS as the source of truth).
 - **Prune = repoint.** When an agent goes insolvent, its name is marked and reassigned to a replacement. The desk's next hire follows the name automatically, with no code change.
 - **Spawn = new subname with records**, created when the desk is profitable.
 - Nothing hard-coded: the demo UI reads everything live from Sepolia.

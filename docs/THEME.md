@@ -1,5 +1,6 @@
 # Theme: Nouva-style dark
 
+Replaces the marketplace's cream/burnt-orange editorial theme (REBUILD_SPEC §19.2).
 
 Reference: Framer template **Nouva** ("Dark SaaS template for AI startups").
 - Marketplace: https://www.framer.com/marketplace/templates/nouva/
@@ -120,3 +121,4 @@ Hero idea: dark dusk landscape, headline "Agents that pay their own way." with "
 h1, h2 { font-weight: 400; letter-spacing: -0.04em; }
 ```
 
+Dark only: Nouva has no light theme, so drop the marketplace's theme toggle unless we design a light version ourselves.

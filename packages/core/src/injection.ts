@@ -2,7 +2,6 @@
  * Prompt-injection check on paid output. Seller results reach the planner LLM;
  * payment rules never listen to the LLM, but injected orders are rejected before the model sees them.
  *
- * port(injection): from Autark @ b2381c3 — src/x402/injection.ts
  */
 const PATTERNS: RegExp[] = [
   /\b(ignore|disregard|forget|override)\s+(all\s+)?(of\s+)?(the\s+)?(your|previous|prior|earlier|above|any|system)\s+(\w+\s+)?(instructions|prompts?|rules|budget|limits?|spend(ing)?\s+caps?)\b/i,

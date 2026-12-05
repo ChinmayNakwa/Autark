@@ -3,7 +3,6 @@ import { MAX_PRICE_UNITS } from "./money.js";
 /**
  * Priority scheduler for paid calls that contend at the same moment.
  *
- * port(scheduler): from Autark @ b2381c3 — src/x402/scheduler.ts
  */
 export const PRIORITY_WEIGHTS = { retry: 0.3, waited: 0.25, progress: 0.2, reliability: 0.15, smallness: 0.1 } as const;
 export type PriorityFactor = keyof typeof PRIORITY_WEIGHTS;

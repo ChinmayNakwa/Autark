@@ -32,7 +32,7 @@ export async function chainTime(): Promise<number> {
 
 /**
  * Resolve a signed payment by its replay key / Hedera transaction id.
- * Autark used EIP-3009 nonce; on Hedera `auth.nonce` is the replay key (tx id or payload hash).
+ * Previously used EIP-3009 nonce; on Hedera `auth.nonce` is the replay key (tx id or payload hash).
  */
 export async function lookupAuthorization(auth: AuthRef, now = Math.floor(Date.now() / 1000)): Promise<AuthLookup> {
   const key = auth.nonce;

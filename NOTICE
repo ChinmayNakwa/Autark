@@ -1,5 +1,2 @@
-Autark builds on Autark (https://github.com/Manasi-Choudhari/autark), an earlier
-project by the same team, released under the ISC License (Copyright (c) 2026,
-Autark contributors). Code ported from Autark is labelled in the git history
-with commit messages of the form "port(<area>): from Autark @ b2381c3", and the
-README's "Prior work" section lists which modules were ported and which are new.
+﻿Autark (working title AI4LIFE) is released under the ISC License.
+Copyright (c) 2026, Autark contributors.

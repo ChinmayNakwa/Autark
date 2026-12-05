@@ -1,5 +1,8 @@
+# Today (2026-12-03): marketplace parity on the new stack
 
+**Goal for today:** every marketplace feature (except the parked stake contract) running in the new repo, on the stack from [ENGINEERING_PLAN.md](./ENGINEERING_PLAN.md) §2, in the Nouva theme from [THEME.md](./THEME.md). Payments are real x402 on **Hedera testnet** via Blocky402.
 
+**Not today:** prize-specific work. ENS directory, Bloxchain, HCS ledger, solvency rules, Export Desk, CFO, spawn/prune all start tomorrow. Today the service directory is SQLite (as in Autark), behind the `ServiceDirectory` interface so ENS slots in tomorrow.
 
 Manasi's handoff: [HANDOFF_MANASI.md](./HANDOFF_MANASI.md).
 
@@ -27,10 +30,13 @@ Manasi's handoff: [HANDOFF_MANASI.md](./HANDOFF_MANASI.md).
 
 ## 2. The split
 
+Measured on Autark @ `b2381c3`, non-blank lines, in-scope code only (stake, foundry and interop excluded). Tests follow their module. Real line counts after the rewrite will be smaller; the *proportion* is what we're matching.
 
 ### Manasi (≈ 5.7k of 17.7k lines ≈ **32%**)
 
+Her marketplace areas (x402, registry, judge scripts, sellers) plus everything Hedera-shaped.
 
+| Work | source module | Lines |
 |---|---|---:|
 | Payment core → `packages/core` (budget, spend cap, schema, injection, endpoint guard, scheduler) + `packages/rail-hedera` (paid route, SafePayer, resource server, mirror-node lookup, resolver) | `src/x402/*` | 1,097 |
 | Registry: store, probe, reputation, ranking, explain/compare, credibility, attacks, routes | `src/registry/*` | 931 |
@@ -43,6 +49,7 @@ Manasi's handoff: [HANDOFF_MANASI.md](./HANDOFF_MANASI.md).
 
 ### Chinmay (≈ 12.2k of 17.7k lines ≈ **68%**)
 
+| Work | source module | Lines |
 |---|---|---:|
 | Repo scaffold (npm workspaces, Node ≥ 22, Biome, Vitest, CI, CODEOWNERS, `.env.example`) | new | — |
 | API plumbing: config, db, llm (→ AI SDK), log, server, workers, http middleware, secrets | `src/*.ts`, `src/http`, `src/crypto` | 716 |
@@ -77,6 +84,7 @@ C1 scaffold ─┬─▶ M1 core port + PaymentRail interface ─▶ M2 rail-hed
 |---|---|---|---|
 | C1 | C | Scaffold repo, push, add Manasi | CI green on empty workspaces; Manasi can clone |
 | M3 | M | `accounts:new`: ECDSA Hedera testnet accounts for buyer + each seller; fund; decide `PAYMENT_ASSET` (testnet USDC HTS token if available, else HBAR) | `npm run balances -w @autark/api` shows funded accounts |
+| M1 | M | Port pure modules into `packages/core` + define `PaymentRail` | unit tests for these modules pass |
 | C2 | C | API plumbing | `/healthz`, `/api/info` answer; DB migrates |
 | C3 | C | Web foundation in Nouva theme | Dark shell with header, info bar, empty pages |
 | M2 | M | `rail-hedera`: paid route + SafePayer + mirror-node resolver on Blocky402 | One paid call to a test route settles; HashScan link in the ledger row |
@@ -102,6 +110,7 @@ Cut from the bottom: C8 → C7 (Sell tab) → M8 (agent accounts) → landing an
 ## 5. Rules for today's commits
 
 - Real author, real time: each of us commits our own work from our own machine and GitHub account.
+- Ported code is labelled `port(<area>): (historical)` and lists the source files in the PR. New code uses normal Conventional Commits.
 - Paired work: `Co-authored-by:` trailer.
 - Branches `c/<topic>` / `m/<topic>`, PR into `main`, CI green, the other person reviews.
 - README gets a "Prior work" table (ported vs new) as part of C1.

@@ -28,7 +28,7 @@ export const replayGuard: ReplayGuard = {
   settled: (key, tx) => void markSettled.run(tx, key),
 };
 
-/** Hedera paid route with Autark-compatible options + sales ledger hook. */
+/** Hedera paid route with legacy-compatible options + sales ledger hook. */
 export function paidRoute<I = unknown, O = unknown>(
   opts: Omit<PaidRouteOptions<I, O>, "network" | "asset" | "publicBaseUrl" | "replay" | "onSale"> & {
     network?: string;
@@ -58,5 +58,5 @@ export function paidRoute<I = unknown, O = unknown>(
   });
 }
 
-/** @deprecated Autark name; Hedera uses replayKey. */
+/** @deprecated legacy name; Hedera uses replayKey. */
 export const nonceKey = replayKey;

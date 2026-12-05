@@ -2,6 +2,7 @@
 
 Audience: Chinmay and Manasi as the two engineers. Product decisions are in [PLAN.md](./PLAN.md); this file is *how we build it*.
 
+**Strategy: the marketplace's features, rebuilt on the integration stack from day one.** No Base Sepolia phase. Payments run on Hedera, agents are found through ENS, governance runs on Bloxchain, from the first commit. the marketplace's chain-independent logic (money handling, safety checks, reputation, sellers, Scout, MCP) is ported onto that stack; its EVM/EIP-3009 payment code is replaced, not ported.
 
 Supersedes the porting table in [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md). Package versions checked on npm on 2026-12-03.
 
@@ -10,12 +11,14 @@ Supersedes the porting table in [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md). Packag
 ## 1. Goals and non-goals
 
 **Goals**
+- G1. the marketplace's feature set (paid sellers, safe buyer, registry with reputation, Scout, paid MCP, ledger, attack board, judge scripts) working on **Hedera testnet** with agents discovered via **ENS on Sepolia**.
 - G2. Autark on top: Export Desk, solvency rules, HCS ledger, spawn/prune, Bloxchain governance, CFO agent.
 - G3. Nouva dark theme from the first page.
 - G4. Live demo URL + reproducible judge scripts.
 
 **Non-goals**
 - Base Sepolia / EIP-3009 support (no fallback rail).
+- Multi-instance scaling (API stays single-process, as in Autark).
 - SellerStake contract and its relayer/verifier/keeper (parked).
 - Writing our own Solidity unless a spike proves we need it.
 
@@ -27,7 +30,11 @@ Supersedes the porting table in [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md). Packag
 
 | Layer | Choice | Version | Why |
 |---|---|---|---|
+| Runtime | **Node.js 24 LTS** | 24.x | `@ensdomains/ensjs` needs Node ≥ 22; the marketplace's Docker image was already Node 24 |
+| Language | TypeScript, strict, ESM | 5.x | Same as Autark |
 | Package manager | **npm workspaces** | npm 11 | No extra tool to install (pnpm/corepack aren't on our machines; Node 25+ dropped corepack). npm nests conflicting versions per workspace |
+| Run TS | `tsx` (no build step for services) | latest | Same as Autark |
+| Tests | **Vitest** | latest | Same as Autark; ported tests keep working |
 | Lint + format | **Biome** | latest | One fast tool instead of ESLint + Prettier |
 | CI | GitHub Actions | — | typecheck + test + build web |
 
@@ -35,8 +42,11 @@ Supersedes the porting table in [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md). Packag
 
 | Layer | Choice | Version | Why |
 |---|---|---|---|
+| HTTP | **Hono** + `@hono/node-server` | 4.13 | Same as Autark |
 | Local state | **SQLite** via `better-sqlite3` (WAL) | 13.2 | Reputation, runs, caches, nonces. HCS is the public ledger; SQLite is our working copy |
 | Validation | Ajv + ajv-formats (JSON Schema), **zod 3.25** | — | zod pinned to 3.25 to match `hedera-agent-kit` |
+| Concurrency | `async-mutex`, `p-limit` | — | Budget/spend-cap reservations, scheduler (from Autark) |
+| MCP | `@modelcontextprotocol/sdk` | 1.32 | Paid MCP endpoint (from Autark) |
 
 ### Integrations
 
@@ -45,6 +55,7 @@ Supersedes the porting table in [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md). Packag
 | **Hedera core** (accounts, HTS transfers, HCS, scheduled tx) | `@hashgraph/sdk` | 2.81 | Our own Hedera code. All agent accounts **ECDSA (secp256k1)** |
 | **x402 on Hedera** | `@x402/core`, `@x402/hedera`, `@x402/fetch` | 2.33 | `@x402/hedera` bundles `@hiero-ledger/sdk` internally: keep it inside `packages/rail-hedera`, never pass SDK `Client` objects across packages |
 | Facilitator | **Blocky402** testnet | `https://api.testnet.blocky402.com` | Free, no key, `hedera:testnet`, `exact` scheme, facilitator pays fees. Rate limit 100 req/min |
+| Hedera reads | **Mirror node REST** (plain `fetch`) | `testnet.mirrornode.hedera.com/api/v1` | Replaces the marketplace's EIP-3009 log scans: tx lookup, balances, HCS topic messages |
 | Hedera EVM calls | **viem** over the Hashio JSON-RPC relay (`viem/chains` `hederaTestnet`, chain 296) | 2.58 | SaucerSwap quoter, Bonzo views, anything EVM-shaped on Hedera |
 | **Agent toolkit / DeFi** | `hedera-agent-kit` + `@bonzofinancelabs/hak-bonzo-plugin` | 3.8.2 / 1.0.1 | CFO only. Bonzo = Aave-v2-style lending (deposit/withdraw/borrow/repay) |
 | SaucerSwap | No SDK: V2 SwapRouter `0.0.1414040`, QuoterV2 `0.0.1390002`, Mothership `0.0.1418650` (testnet) | — | Called via viem (JSON-RPC relay) or `ContractExecuteTransaction` |
@@ -57,6 +68,7 @@ Supersedes the porting table in [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md). Packag
 
 | Layer | Choice | Version | Why |
 |---|---|---|---|
+| Framework | **Next.js 16** (App Router), React 19 | 16.5 | Same as Autark |
 | Styling | **Tailwind CSS v4** + shadcn/ui restyled to THEME.md | 4.3 | Nouva tokens as CSS variables |
 | Fonts | **Onest** + JetBrains Mono via `next/font/google` | — | THEME.md |
 | Wallet | **wagmi 3 + viem**, chains `sepolia` + `hederaTestnet` | 3.7 | One MetaMask/EVM wallet signs Bloxchain approvals on Sepolia and can hold the ECDSA Hedera test account. HashPack (`@hashgraph/hedera-wallet-connect`) only if needed |
@@ -67,6 +79,7 @@ Supersedes the porting table in [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md). Packag
 
 | Piece | Where | Notes |
 |---|---|---|
+| API (single process + SQLite) | Render (Docker) + Litestream to S3-compatible storage | As Autark; add an uptime pinger (free plan sleeps) |
 | Web | Vercel, root `apps/web` | Rewrites `/api/*` to the API |
 | Watcher, CFO | Same container as the API at first (separate entrypoints, one process manager) | Split out only if needed |
 
@@ -110,7 +123,9 @@ export interface ServiceDirectory { list(filter?); get(nameOrId); }      // EnsD
 export interface LedgerSink { record(event); }                            // SqliteSink + HcsSink, fan-out
 ```
 
+### prior rules mapped to Hedera
 
+| prior rule | On Hedera |
 |---|---|
 | Replay guard on EIP-3009 nonce | Replay guard on the payer's Hedera **transaction ID** (unique, and Hedera rejects duplicates itself) |
 | `authorizationState` + log scan for unknown outcomes | Mirror node `GET /transactions/{id}` |
@@ -130,6 +145,7 @@ autark/
 │   ├── watcher/      spawn / prune loop
 │   └── cfo/          treasury agent
 ├── packages/
+│   ├── core/         pure logic from earlier Autark work
 │   ├── rail-hedera/  x402 on Hedera
 │   ├── ledger/       event types + SQLite/HCS sinks
 │   ├── ens/          ENSv2 directory + encoders
@@ -138,17 +154,21 @@ autark/
 ├── docs/             PLAN, PRIZES, THEME, ENGINEERING_PLAN, INTEGRATIONS, ECONOMICS
 ├── .github/          ci.yml, CODEOWNERS, pull_request_template.md
 ├── biome.json, package.json (workspaces), tsconfig.base.json
+├── LICENSE, NOTICE, README.md, .env.example
 ```
 
 CODEOWNERS: `apps/api/sellers`, `packages/rail-hedera`, `packages/ledger` → Manasi · `packages/ens`, `packages/governance`, `apps/watcher`, `apps/cfo` → Chinmay · `packages/core`, `apps/api` (rest), `apps/web` → both.
 
 ---
 
+## 5. What comes from Autark (@ `b2381c3`)
 
+| Autark | New home | Treatment |
 |---|---|---|
 | `config.ts` money (`toUnits` / `fromUnits`) | `core/money.ts` | Port; decimals per asset (HTS USDC 6, HBAR 8) |
 | `x402/schema.ts`, `injection.ts`, `budget.ts`, `scheduler.ts`, `endpointGuard.ts` | `core/` | Port as is, with tests |
 | `x402/spendCap.ts` | `core/` | Port; replace `validBefore` with Hedera tx validity window |
+| `x402/paidRoute.ts`, `resourceServer.ts`, `safePayer.ts` | `rail-hedera/` | **Rebuild** on `@x402/hedera` + Blocky402, keeping the marketplace's step order and every refusal rule |
 | `x402/chain.ts`, `resolver.ts` | `rail-hedera/` | **Rebuild** on the mirror node |
 | `registry/store.ts` (reputation, ranking, explain, compare), `credibility.ts`, `attacks.ts`, `probe.ts` | `apps/api/registry` | Port; listings read from ENS, SQLite keeps reputation |
 | `sellers/fx.ts`, `city.ts`, `brief.ts`, `schemas.ts`, adversarial sellers | `apps/api/sellers` | Port; `travel-brief` → `export-desk` |
@@ -172,6 +192,8 @@ Estimates are focused hours, rough. **C** = Chinmay, **M** = Manasi.
 |---|---|---|---:|---|---|
 | M0 | Repo + stack scaffold | C | 3 h | — | npm workspaces, Node ≥ 22, TS strict, Biome, Vitest workspace, CI, CODEOWNERS, `.env.example` listing every var; empty packages compile; CI green |
 | M1 | Accounts + spikes | M + C | 4–6 h | M0 | `scripts/accounts:new` creates ECDSA Hedera testnet accounts (desk, 3 specialists, CFO, buyer) + Sepolia keys; funded. Spikes merged as scripts: one Blocky402 paid call (M), ENSv2 register + subname + scoped role + read-back (C), Bloxchain account mint + one allowed + one rejected call (C), one Bonzo deposit or SAUCE stake (C) |
+| M2 | `core` port | C | 4 h | M0 | Money, schema, injection, budget, spend cap, scheduler, endpoint guard + their unit tests green |
+| M3 | `rail-hedera` + `ledger` | M | 8–10 h | M1, M2 | Paid route + SafePayer on Hedera with the marketplace's step order; replay guard on tx ID; mirror-node resolver; ledger types + SQLite and HCS sinks; offline unit tests + `judge:price`, `judge:replay`, `judge:budget`, `judge:failure`, `judge:junk` pass on testnet |
 | M4 | `ens` directory | C | 6–8 h | M1, M2 | `resolveAgent()`, ENSIP-11/26/28/31 encoders with spec-example tests, `ens:register` writes all records from the agent manifest; payTo mismatch vs ENS refused |
 | M5 | API port: sellers, registry, buyer, MCP | M + C | 8 h | M3, M4 | fx-pulse, city-risk, brief-writer, export-desk (+ adversarial) as paid Hedera routes listed via ENS; Scout completes a task within budget; paid MCP works; attack board counts |
 | M6 | Web: Nouva theme + ported pages | C | 6–8 h | M0 (shell), M5 (data) | Fleet (was Marketplace), Run, Ledger (HashScan links), Money flow, Sales, Firm (P&L/runway) pages; wagmi connect on Sepolia + Hedera |
@@ -225,6 +247,7 @@ M0 ─▶ M6 shell (C) … M6 pages after M5
 **Git**
 - Short branches `c/<topic>`, `m/<topic>`; PR into `main`; CI green; the other person reviews.
 - Conventional Commits.
+- Ported code is labelled: `port(<area>): (historical)`, original file list in the PR. README "Prior work" table lists ported vs new.
 - `Co-authored-by:` for paired work. No history rewriting on `main`.
 
 **Secrets**
@@ -278,6 +301,7 @@ PORT=4021  PUBLIC_BASE_URL=  DB_PATH=data/autark.db  SECRETS_KEY=  SPEND_CAP= SP
 | ENSv2 tooling lags (ensjs/viem default to v1 resolver) | Override the Sepolia universal resolver address; write via ENSv2 ABIs from the deployments page |
 | No testnet USDC listed for Hedera in Blocky402/SaucerSwap docs | Decide `PAYMENT_ASSET` in M1 (Circle testnet USDC if available, else HBAR); CFO swaps HBAR ↔ SAUCE |
 | Bloxchain mint gas (~77M on Sepolia) + 1-day time-lock | Max ~3 accounts; Sepolia ETH on day 1; meta-tx approvals for demos |
+| Rebuilding the payment core instead of porting it | Keep the marketplace's step order and refusal rules verbatim; port its tests and adapt expectations |
 | Porting 8k lines of tests | P0 tests first; P1 tests skipped with a tracked TODO |
 | Two people on the same files | Split by package (CODEOWNERS); pair on M5 buyer/MCP |
 

@@ -9,7 +9,7 @@ export interface ChatMessage {
 
 /**
  * LLM access for the whole server, through the Vercel AI SDK (v6) and its OpenAI-compatible provider. That covers local
- * Ollama, Ollama Cloud and any other OpenAI-compatible endpoint. The call shape is the one Autark's Ollama client had,
+ * Ollama, Ollama Cloud and any other OpenAI-compatible endpoint. The call shape is the one the previous Ollama client had,
  * so callers did not change.
  */
 export interface ChatOptions {

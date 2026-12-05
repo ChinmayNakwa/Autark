@@ -3,6 +3,7 @@
 Hi Manasi. This is everything you need to pick up your part of Autark. Chinmay owns the repo; you're a collaborator.
 
 - **Repo:** https://github.com/ChinmayNakwa/AI4LIFE (working name, will be renamed)
+- **Your area:** everything Hedera. Today: the marketplace's payment layer, sellers, registry and their UI pages, rebuilt on Hedera. Tomorrow: the Hedera **Most Profitable Agent** prize work.
 - **Chinmay's area:** repo scaffold, API plumbing, Scout, MCP, sign-in, Sell tab, web foundation/theme, and tomorrow ENS + Bloxchain + CFO.
 
 ---
@@ -16,6 +17,7 @@ Hi Manasi. This is everything you need to pick up your part of Autark. Chinmay o
 | [ENGINEERING_PLAN.md](./ENGINEERING_PLAN.md) | Stack (§2), architecture and package boundaries (§3), standards (§7), env (§8) |
 | [THEME.md](./THEME.md) | Nouva dark theme for the pages you build |
 | [PRIZES.md](./PRIZES.md) | Hedera Most Profitable requirements (your prize) |
+| Autark `REBUILD_SPEC.md` | Exact behaviour of the code you're porting (§7 paid route, §8 SafePayer, §9 chain/resolver, §10 registry, §11 sellers) |
 
 ---
 
@@ -29,7 +31,9 @@ Hi Manasi. This is everything you need to pick up your part of Autark. Chinmay o
 
 What's already on `main`: npm workspaces, `apps/api` with config, SQLite schema, HTTP middleware, secrets, the LLM client, an app factory and a minimal server (62 tests, typecheck clean). Chinmay's Scout / MCP / sign-in / Sell tab / web code is being written locally and lands as PRs.
 
+**Layout today.** To keep porting fast, `apps/api/src` mirrors the marketplace's folders: your code goes in `apps/api/src/x402`, `src/registry`, `src/sellers`, `src/agents`, and `apps/api/scripts`. Extracting `packages/core` / `packages/rail-hedera` happens tomorrow, once the CFO and watcher need them. (ENGINEERING_PLAN §4 is the target layout.)
 
+**Names Chinmay's code imports from your modules.** Keep these exports (same names and call shapes as Autark) so both sides plug together. Hedera changes what's inside, not the names:
 
 | Module | Exports used by Scout / MCP / Sell tab / sign-in |
 |---|---|
@@ -44,13 +48,19 @@ What's already on `main`: npm workspaces, `apps/api` with config, SQLite schema,
 
 `txHash` in `CallResult` and the ledger simply holds the Hedera transaction id on Hedera.
 
+**Config** (`apps/api/src/config.ts`, already Hedera-shaped): `NETWORK` (`PAYMENT_NETWORK`, default `hedera:testnet`), `ASSET` (`PAYMENT_ASSET`, HTS token id or `0.0.0`), `ASSET_DECIMALS`, `ASSET_SYMBOL`, `EXPLORER_TX` (HashScan), `MAX_PRICE_UNITS`, `toUnits` / `fromUnits`, `config.facilitatorUrl` (Blocky402), `config.hedera.{mirrorUrl, jsonRpcUrl, operatorId, operatorKey}`, `config.buyerPrivateKey` + `config.buyerAccountId`, `config.payTo.*`, `config.travelBriefKey` + `travelBriefAccountId`. `USDC_ADDRESS` / `USDC_DECIMALS` / `USDC_EIP712` / `config.rpcUrl` are deprecated aliases so the marketplace's code compiles while you move it; delete them when the Hedera rail lands. Add any new env var to `.env.example`.
 
+**LLM:** `llm.ts` keeps the marketplace's `chat()` / `chatWith()` API but runs on the Vercel AI SDK (OpenAI-compatible). In tests, the marketplace's `/api/chat` stubs become `stubLlm(...)` from `tests/llmMock.ts` (OpenAI `/chat/completions` format).
 
+**Tests:** `apps/api/vitest.config.ts` fixes `PAYMENT_NETWORK=hedera:testnet`, `PAYMENT_ASSET=0.0.429274`, 6 decimals, so ported money tests keep the marketplace's numbers. the marketplace's `tests/helpers.ts` (fake 402s with EIP-3009 extras) needs a Hedera version: that's yours.
 
+**Database:** `db.ts` is the marketplace's schema as is. The `ledger` / `nonces` / `withdrawals` columns for EIP-3009 (`auth_from`, `auth_nonce`, `valid_before`, `signed_at`) are yours to adapt for Hedera transaction ids and validity windows; add a migration in the same style.
 
+**Other renames:** cookie `autark_session` (constant `SESSION_COOKIE` now lives in `http/cors.ts`), proxy headers `x-autark-proxy` / `x-autark-client-ip`, DB file `data/autark.db`. Built-in listings still use `owner = 'autark'`; rename to `'autark'` in your registry PR if you like (tell Chinmay, the Sell tab reads it).
 
 ## 3. Your tasks today
 
+Order matters: M3 and M1 unblock everyone. Line counts are the marketplace's, for scale. Your share is ≈ 32% of today's code.
 
 ### M3: accounts + payment asset (first hour)
 - `scripts/accounts.ts` (`npm run accounts:new -w @autark/api`): create **ECDSA (secp256k1)** Hedera testnet accounts for the buyer and each seller; write IDs + keys into `.env`. **ECDSA, not Ed25519**: tomorrow's ENS work needs EVM-style signatures from these accounts.
@@ -59,11 +69,15 @@ What's already on `main`: npm workspaces, `apps/api` with config, SQLite schema,
 - **Decide `PAYMENT_ASSET`**: testnet USDC as an HTS token if you can get it (check Circle's testnet faucet for Hedera), otherwise HBAR (`0.0.0`). Every account must be **associated** with the token before it can receive it. Tell Chinmay which one.
 
 ### M1: `packages/core` (port as is)
+- From Autark `src/x402`: `budget.ts`, `schema.ts`, `injection.ts`, `endpointGuard.ts`, `scheduler.ts`, `spendCap.ts`, plus `config.ts` money helpers → `core/money.ts`.
 - Money stays `bigint` base units; decimals come from the asset (HTS USDC 6, HBAR 8 tinybars).
 - Define the `PaymentRail` interface here (draft in ENGINEERING_PLAN §3). Chinmay codes Scout/MCP against it with a fake rail until yours lands.
+- Port the matching unit tests (`budget`, `schema`, `injection`, `scheduler`, `spendCap`, `priceCheck`).
 
 ### M2: `packages/rail-hedera` (the big one)
+Rebuild the marketplace's paid route and SafePayer on `@x402/hedera` + Blocky402. **Keep the marketplace's step order and every refusal rule** (spec §7 and §8); only the chain mechanics change.
 
+| Autark | Hedera version |
 |---|---|
 | EIP-3009 `transferWithAuthorization` | Payer signs a Hedera `TransferTransaction`; facilitator is fee payer and submits it |
 | Replay key `from:nonce` | Payer's **transaction ID** (Hedera also rejects duplicates itself) |
@@ -95,6 +109,7 @@ Chinmay ships the theme foundation (tokens, fonts, `ui/` components, site header
 - **Agent wallet card** + spend-cap bar
 
 ### M8: per-user agent accounts + withdraw (lowest priority)
+Port `src/agents`: server-side ECDSA Hedera account per signed-in user (key encrypted with `SECRETS_KEY`), balance, spend cap, fee-free withdraw to the user (agent account pays the user through an x402 payment, facilitator covers the fee, same trick as Autark).
 
 ---
 
@@ -162,6 +177,7 @@ Testnet HBAR: https://portal.hedera.com/ · Explorer: https://hashscan.io/testne
 ## 7. Working agreement
 
 - Branches `m/<topic>`, PR into `main`, CI green, Chinmay reviews (and you review his).
+- Port commits: `port(<area>): (historical)`, list the source files in the PR description. New code: Conventional Commits.
 - Commit from your own account as you go; pair work gets a `Co-authored-by:` trailer.
 - Money is always `bigint`; payment decisions are code, never the LLM; never sign a 402 that disagrees with the listing; every paid call writes exactly one ledger row; sellers settle only after validating output.
 - Testnet keys only; `.env` never committed; one key per agent.

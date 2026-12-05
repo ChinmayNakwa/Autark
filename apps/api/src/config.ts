@@ -24,7 +24,7 @@ export const EXPLORER_TX = env("EXPLORER_TX", NETWORK.startsWith("hedera:") ? `h
 export const MAX_PRICE_UNITS = toUnits(env("MAX_PRICE", "0.10"));
 
 /**
- * @deprecated Autark names kept so the ported x402 code compiles while it is being moved to Hedera.
+ * @deprecated legacy names kept so the ported x402 code compiles while it is being moved to Hedera.
  * Use ASSET / ASSET_DECIMALS. Remove when the Hedera rail lands.
  */
 export const USDC_ADDRESS = ASSET;
@@ -148,7 +148,7 @@ export const config = {
     model: env("LLM_MODEL", env("OLLAMA_MODEL", "qwen2.5:7b")),
     apiKey: env("LLM_API_KEY", env("OLLAMA_API_KEY")),
   },
-  /** @deprecated alias of config.llm for code ported from Autark. */
+  /** @deprecated alias of config.llm for code legacy. */
   get ollama() {
     return { host: this.llm.baseUrl, model: this.llm.model, apiKey: this.llm.apiKey };
   },

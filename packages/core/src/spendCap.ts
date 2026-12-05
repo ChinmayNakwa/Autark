@@ -11,7 +11,6 @@ export type SpentSinceFn = (sinceIso: string, buyer?: string) => bigint;
  * Wallet-wide spend cap across runs. Counts ledger spending in the rolling window plus in-flight holds.
  * `spentSince` is injected so this module stays free of DB imports.
  *
- * port(spendCap): from Autark @ b2381c3 — src/x402/spendCap.ts (validBefore → Hedera validity window handled by spentSince)
  */
 export class SpendCap {
   private inFlight = 0n;

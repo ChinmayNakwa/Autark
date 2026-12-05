@@ -1,6 +1,8 @@
 # Step 1: bootstrap the Autark repo
 
+> **Superseded in part:** we now build the marketplace core's full feature set first. See [ENGINEERING_PLAN.md](./ENGINEERING_PLAN.md) for the porting scope, layout and milestones. The history policy below still applies.
 
+Goal: a new repo, owned by Chinmay, that Chinmay and Manasi can both start working in today. Built on the useful parts of Autark, restyled with the Nouva theme, laid out for the integrations in [PLAN_OUR_SIDE.md](./PLAN_OUR_SIDE.md).
 
 Team: **Chinmay** (ENS, Bloxchain, CFO / Smartest DeFi) and **Manasi** (Hedera desk, x402, HCS ledger / Most Profitable).
 
@@ -9,7 +11,10 @@ Team: **Chinmay** (ENS, Bloxchain, CFO / Smartest DeFi) and **Manasi** (Hedera d
 ## 1. History policy
 
 - **New repo, real history.** Commits carry their real author and real time, made as the work happens. Both of us commit to it from today, so the collaboration shows on its own.
+- **prior marketplace code comes in through one labelled commit**: `Import selected modules from Autark (our earlier project, ISC)`. Keep the marketplace's ISC notice in `LICENSE` / `NOTICE`.
+- **README has a "Prior work" section** with a table: what came from Autark, what was changed, what's new this event. Judges can see the new work clearly.
 - Pair-programmed commits use a `Co-authored-by:` trailer.
+- We **don't** copy the marketplace's commit history, rewrite authors, or backdate commits.
 
 ---
 
@@ -24,6 +29,7 @@ autark/
 │   └── watcher/        Reads HCS status events → spawn / prune via ENS + Bloxchain Chinmay
 ├── packages/
 │   ├── core/           Money units, schema validation, injection filter,
+│   │                   budget, spend cap, scheduler, endpoint guard (from Autark) Shared
 │   ├── x402-hedera/    paidRoute + SafePayer on @x402/hedera + Blocky402          Manasi
 │   ├── ledger/         HCS event types (revenue/cost/status) + publish/read       Shared contract
 │   ├── ens/            resolveAgent(), record encoders (ENSIP-11/25/26/28/31)    Chinmay
@@ -39,7 +45,9 @@ autark/
 
 ---
 
+## 3. What comes from Autark
 
+| Autark | Goes to | Treatment |
 |---|---|---|
 | `src/config.ts` (`toUnits` / `fromUnits`, bigint money) | `packages/core/money.ts` | Keep; make decimals per asset (USDC 6, HBAR 8 tinybars) |
 | `src/x402/schema.ts` (Ajv, ReDoS guard) | `packages/core/schema.ts` | Keep as is |
@@ -99,4 +107,5 @@ Each step ends with a check before the next one.
 ## 7. Still to settle
 
 - Repo name: `autark`?
+- Package manager: npm workspaces (matches Autark) unless Manasi prefers pnpm.
 - Where the web app and desk get hosted (needed for the ENS live-demo rule).

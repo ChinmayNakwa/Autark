@@ -34,7 +34,7 @@ export function buildRequest(service: Pick<Service, "endpoint" | "method">, inpu
 }
 
 /**
- * Autark-compatible SafePayer constructor (private key only) backed by the Hedera rail.
+ * legacy-compatible SafePayer constructor (private key only) backed by the Hedera rail.
  *
  * `accountId` is the Hedera account that signs: the shared demo buyer's by default. Pass `null` for a wallet that has
  * no Hedera account yet (a signed-in user's agent wallet): it still has an address, a balance and a spend cap, but every

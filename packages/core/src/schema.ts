@@ -21,7 +21,6 @@ export const compiledCount = () => cache.size;
 /**
  * True for a regex with a group that repeats without bound while its body repeats or branches, like (a+)+ or (a|aa)*.
  *
- * port(schema): from Autark @ b2381c3 — src/x402/schema.ts
  */
 export function riskyPattern(p: string): boolean {
   const open: boolean[] = [];

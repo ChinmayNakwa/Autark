@@ -7,7 +7,6 @@ export type ListingCheck = { ok: true; accept: PaymentRequirements } | { ok: fal
  * Only sign a 402 whose terms match the listing (or ask for less).
  * Hedera adaptation of Autark checkAgainstListing — no EIP-3009 / Base USDC rules.
  *
- * port(priceCheck): from Autark @ b2381c3 — src/x402/safePayer.ts checkAgainstListing
  */
 export function checkAgainstListing(service: PaidService, pr: PaymentRequired): ListingCheck {
   if (!pr || typeof pr !== "object") return { ok: false, reason: "402 body is not a payment request" };

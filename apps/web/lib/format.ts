@@ -23,7 +23,7 @@ export function amount(units?: string | number | bigint | null): string {
   return `${neg ? "-" : ""}${abs / base}${frac ? `.${frac}` : ""}`;
 }
 
-/** @deprecated Autark name; amounts are in whatever asset the rail pays in. Use amount(). */
+/** @deprecated legacy name; amounts are in whatever asset the rail pays in. Use amount(). */
 export const usdc = amount;
 
 /** The payment asset's symbol (USDC, HBAR...). */

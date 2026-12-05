@@ -61,9 +61,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 
 /**
  * x402 v2 exact paid route on Hedera (Blocky402).
- * Step order matches Autark: challenge → claim replay → verify → handler → validate → settle → respond.
- *
- * port(paidRoute): from Autark @ b2381c3 — src/x402/paidRoute.ts (Hedera mechanics)
+ * Step order: challenge → claim replay → verify → handler → validate → settle → respond.
  */
 export function paidRoute<I = unknown, O = unknown>(opts: PaidRouteOptions<I, O>) {
   const timeoutMs = opts.timeoutMs ?? 45_000;

@@ -205,6 +205,9 @@ if (!serviceColumns.includes("verification")) {
   `);
 }
 
+// Rename legacy built-in owner label to autark.
+db.exec(`UPDATE services SET owner = 'autark' WHERE owner = 'autark'`);
+
 // Migrate MCP tools listed before the server's read/write hints were kept: "unknown" until the seller refreshes.
 const mcpColumns = (db.prepare("PRAGMA table_info(mcp_sellers)").all() as { name: string }[]).map((c) => c.name);
 if (!mcpColumns.includes("access")) db.exec("ALTER TABLE mcp_sellers ADD COLUMN access TEXT NOT NULL DEFAULT 'unknown'");

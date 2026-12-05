@@ -7,6 +7,8 @@ Everything we've concluded so far, in one place. Details live in the linked file
 | [PRIZES.md](./PRIZES.md) | Full prize terms (pasted 2026-12-03) |
 | [THEME.md](./THEME.md) | Nouva-style dark theme tokens and component mapping |
 | [PLAN_OUR_SIDE.md](./PLAN_OUR_SIDE.md) | Chinmay's side in detail: ENS, Bloxchain, CFO |
+| [ENGINEERING_PLAN.md](./ENGINEERING_PLAN.md) | **How we build it** (engineer's view): build the marketplace core as the base, add seams, then integrations; milestones, owners, acceptance checks |
+| [TODAY_PLAN.md](./TODAY_PLAN.md) | Dec 3: marketplace parity on the new stack, split ≈ 68/32 by code size |
 | [HANDOFF_MANASI.md](./HANDOFF_MANASI.md) | Manasi's handoff: today's port tasks + tomorrow's Hedera prize work |
 | [HANDOFF_MANASI_2.md](./HANDOFF_MANASI_2.md) | After PR #1: review fixes in her code, agent accounts, the ENS fleet and what it means for sellers |
 | [BOOTSTRAP_PLAN.md](./BOOTSTRAP_PLAN.md) | Earlier repo-setup draft (its porting table is superseded by ENGINEERING_PLAN.md) |
@@ -98,12 +100,15 @@ Recommended pick: group buying + bankruptcy auction; reverse auction if time all
 
 ## 6. Theme
 
+Switch from the marketplace's cream/orange editorial look to a **Nouva-style dark theme** (Framer template, recreated in code, not copied): navy-black `#080C12`, surfaces `#0E131D` / `#121926`, white + grey `#99A0B0` two-tone headings, **Onest** font, white 12 px-radius buttons, floating dashboard panels. Dark only. Nouva's panels map to our P&L card, runway bar, cost breakdown and group-buy comparison. Use our own images, not theirs. Details: THEME.md.
 
 ---
 
 ## 7. Repo and step 1
 
 - New repo **owned by Chinmay**, npm workspaces: `apps/{web,desk,cfo,watcher}`, `packages/{core,x402-hedera,ledger,ens,governance}`, `docs/`, CODEOWNERS per area.
+- **History:** real commits by whoever writes them, from the start of the event. No copied, reassigned or backdated history.
+- **Autark is the base, rebuilt on the integration stack from day one:** its features (paid sellers, safe buyer, registry + reputation, Scout, paid MCP, ledger, judge scripts, web UI) are ported directly onto Hedera payments and ENS discovery. No Base Sepolia phase; the marketplace's EIP-3009 payment code is replaced. Auth/agent wallets/Sell tab come after the core works; the stake contract is parked. Details: ENGINEERING_PLAN.md.
 - **Stack:** Node ≥ 22, npm workspaces, TypeScript, Hono, SQLite, Vitest, Biome · Hedera: `@hashgraph/sdk`, `@x402/hedera` + Blocky402, mirror node, `hedera-agent-kit` + Bonzo plugin · ENS: viem + `@ensdomains/ensjs` on Sepolia (ENSv2) · `@bloxchain/sdk` · Vercel AI SDK 6 · Next.js 16 + Tailwind v4 + shadcn + wagmi (Sepolia + Hedera testnet).
 - Full breakdown and today's five steps: BOOTSTRAP_PLAN.md.
 
@@ -152,6 +157,7 @@ Recommended pick: group buying + bankruptcy auction; reverse auction if time all
 | Bloxchain 1-day time-lock / gas | Meta-tx approvals for the demo; max ~3 accounts; Sepolia ETH early |
 | Bonzo / USDC missing on testnet | SAUCE staking and HBAR ↔ SAUCE swaps as fallback |
 | ENSIPs are drafts | Our own `resolveAgent` reads them; document encodings |
+| Judges confuse setup with unfinished work | README covers architecture, economics, and how to run |
 
 ---
 

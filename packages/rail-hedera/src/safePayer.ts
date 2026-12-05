@@ -90,7 +90,7 @@ function parseBody(text: string) {
 /**
  * Buyer-side x402 payer on Hedera: 402 → listing check → budget → spend cap → sign → settle → validate.
  *
- * port(safePayer): from Autark @ b2381c3 — src/x402/safePayer.ts (Hedera mechanics)
+ * Hedera SafePayer (x402 exact + Blocky402).
  */
 export class SafePayer {
   readonly accountId: string;

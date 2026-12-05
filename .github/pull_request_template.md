@@ -2,10 +2,6 @@
 
 <!-- One or two lines. -->
 
-
-- [ ] No, new code
-  - `src/...`
-
 ## Checks
 
 - [ ] `npm run typecheck` and `npm test` pass

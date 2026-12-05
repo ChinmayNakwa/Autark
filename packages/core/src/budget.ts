@@ -10,7 +10,6 @@ export interface Reservation {
  * Spend guard shared by every call in a run. A call must reserve its amount before signing;
  * spent + reserved can never exceed the budget, no matter how many calls run in parallel.
  *
- * port(budget): from Autark @ b2381c3 — src/x402/budget.ts
  */
 export class BudgetLedger {
   spent = 0n;

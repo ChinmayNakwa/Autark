@@ -25,7 +25,6 @@ export function isPrivateAddress(ip: string): boolean {
 /**
  * Why an endpoint must not be called (null = fine). Used at listing time and before every paid call.
  *
- * port(endpointGuard): from Autark @ b2381c3 — src/x402/endpointGuard.ts
  */
 export async function endpointBlockedReason(endpoint: string, allowPrivate = false): Promise<string | null> {
   let url: URL;

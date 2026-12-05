@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-export const BASE = process.env.AUTARK_URL || process.env.AUTARK_URL || `http://localhost:${process.env.PORT || "4021"}`;
+export const BASE = process.env.AUTARK_URL || `http://localhost:${process.env.PORT || "4021"}`;
 
 const headers = () => ({
   "Content-Type": "application/json",
