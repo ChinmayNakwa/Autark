@@ -130,6 +130,7 @@ export const config = {
     promoScraper: env("PAYTO_PROMO_SCRAPER"),
     attacker: env("PAYTO_ATTACKER"),
     travelBrief: env("PAYTO_TRAVEL_BRIEF"),
+    defiPulse: env("PAYTO_DEFI_PULSE"),
   },
   // The agent-chain seller pays the sellers it hires from this account (testnet only).
   travelBriefKey: env("TRAVEL_BRIEF_KEY") as `0x${string}` | "",
@@ -140,6 +141,33 @@ export const config = {
    */
   hcs: {
     ledgerTopic: env("HCS_LEDGER_TOPIC"),
+  },
+  /**
+   * The CFO: the fleet's treasury agent. It holds the reserve in its own account (CFO_ACCOUNT_ID / CFO_PRIVATE_KEY),
+   * supplies idle HBAR to Bonzo, and pulls it out when an agent's runway drops or the venue looks unsafe.
+   * CFO_AUTO=1 runs its decision loop every CFO_INTERVAL_MIN minutes; otherwise it only runs when asked.
+   * Its decisions go to CFO_AUDIT_TOPIC on HCS when set (create one with scripts/hcs-topic.ts).
+   */
+  cfo: {
+    accountId: env("CFO_ACCOUNT_ID"),
+    privateKey: env("CFO_PRIVATE_KEY", env("CFO_KEY")),
+    auditTopic: env("CFO_AUDIT_TOPIC"),
+    auto: env("CFO_AUTO", "0") === "1",
+    intervalMs: Number(env("CFO_INTERVAL_MIN", "10")) * 60_000,
+    /** Guardrails, in HBAR. A move above approveAbove waits for a human; nothing above maxMove ever runs. */
+    maxMoveHbar: Number(env("CFO_MAX_MOVE_HBAR", "5")),
+    approveAboveHbar: Number(env("CFO_APPROVE_ABOVE_HBAR", "2")),
+    /** HBAR the CFO always keeps in its own account for gas and emergency top-ups. */
+    gasReserveHbar: Number(env("CFO_GAS_RESERVE_HBAR", "3")),
+    /** Each agent should hold at least this many hours of runway; the CFO tops it up to targetRunwayHours. */
+    minRunwayHours: Number(env("CFO_MIN_RUNWAY_HOURS", "6")),
+    targetRunwayHours: Number(env("CFO_TARGET_RUNWAY_HOURS", "12")),
+    /** Minutes between two moves of money (holds and refusals do not count). */
+    cooldownMin: Number(env("CFO_COOLDOWN_MIN", "5")),
+    /** Circuit breaker (percent): HBAR/USD sources apart, SAUCE V1/V2 pools apart, SAUCE V2 move between two looks. */
+    maxPriceDeviationPct: Number(env("CFO_MAX_PRICE_DEVIATION_PCT", "5")),
+    maxPoolGapPct: Number(env("CFO_MAX_POOL_GAP_PCT", "20")),
+    maxJumpPct: Number(env("CFO_MAX_JUMP_PCT", "10")),
   },
 };
 

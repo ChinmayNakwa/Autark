@@ -1,0 +1,208 @@
+import { AccountId, Client, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
+import { config } from "../config.js";
+import { db } from "../db.js";
+import { operatorConfigured, parsePrivateKey } from "../hedera/operator.js";
+import { log } from "../log.js";
+
+/**
+ * The CFO's decision log: every tick's inputs, what was proposed, what the guardrails said and what happened, in
+ * SQLite and (when CFO_AUDIT_TOPIC is set) on its own HCS topic, so the reasoning is public and can't be rewritten.
+ */
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS cfo_decisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  trigger TEXT NOT NULL,
+  source TEXT NOT NULL,
+  action TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  status TEXT NOT NULL,
+  inputs TEXT NOT NULL,
+  steps TEXT NOT NULL DEFAULT '[]',
+  error TEXT,
+  hcs_tx_id TEXT,
+  hcs_sequence INTEGER,
+  decided_by TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cfo_decisions_status ON cfo_decisions (status);
+CREATE TABLE IF NOT EXISTS cfo_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`);
+
+/**
+ * executed: money moved. held: the decision was to hold. refused: a guardrail stopped it. pending: waits for a human.
+ * rejected: a human said no. failed: it was sent and did not complete (or never got sent). running: being carried out.
+ * expired: a pending move nobody answered within 30 minutes.
+ */
+export type DecisionStatus = "running" | "executed" | "held" | "refused" | "pending" | "rejected" | "failed" | "expired";
+
+export interface DecisionRow {
+  id: number;
+  ts: string;
+  trigger: string;
+  /** Who proposed the action: "llm", "rules" (baseline or LLM unavailable), "circuit-breaker", or "manual". */
+  source: string;
+  action: Record<string, unknown>;
+  reason: string;
+  verdict: { allowed: boolean; needsApproval: boolean; emergency: boolean; reasons: string[] };
+  status: DecisionStatus;
+  inputs: Record<string, unknown>;
+  steps: { step: string; hash: string; url: string }[];
+  error: string | null;
+  hcs_tx_id: string | null;
+  hcs_sequence: number | null;
+  decided_by: string | null;
+  updated_at: string;
+}
+
+const parse = (r: any): DecisionRow => ({
+  ...r,
+  action: JSON.parse(r.action),
+  verdict: JSON.parse(r.verdict),
+  inputs: JSON.parse(r.inputs),
+  steps: JSON.parse(r.steps),
+});
+
+export function insertDecision(d: Omit<DecisionRow, "id" | "hcs_tx_id" | "hcs_sequence" | "updated_at" | "decided_by">): DecisionRow {
+  const now = new Date().toISOString();
+  const info = db
+    .prepare(
+      `INSERT INTO cfo_decisions (ts, trigger, source, action, reason, verdict, status, inputs, steps, error, updated_at)
+       VALUES (@ts, @trigger, @source, @action, @reason, @verdict, @status, @inputs, @steps, @error, @now)`,
+    )
+    .run({
+      ...d,
+      action: JSON.stringify(d.action),
+      verdict: JSON.stringify(d.verdict),
+      inputs: JSON.stringify(d.inputs),
+      steps: JSON.stringify(d.steps),
+      now,
+    });
+  return getDecision(Number(info.lastInsertRowid))!;
+}
+
+export function updateDecision(id: number, patch: Partial<Pick<DecisionRow, "status" | "steps" | "error" | "hcs_tx_id" | "hcs_sequence" | "decided_by">>) {
+  const cur = getDecision(id);
+  if (!cur) return null;
+  const next = { ...cur, ...patch };
+  db.prepare(
+    `UPDATE cfo_decisions SET status = @status, steps = @steps, error = @error, hcs_tx_id = @hcs_tx_id, hcs_sequence = @hcs_sequence,
+     decided_by = @decided_by, updated_at = @now WHERE id = @id`,
+  ).run({
+    id,
+    status: next.status,
+    steps: JSON.stringify(next.steps),
+    error: next.error,
+    hcs_tx_id: next.hcs_tx_id,
+    hcs_sequence: next.hcs_sequence,
+    decided_by: next.decided_by,
+    now: new Date().toISOString(),
+  });
+  return getDecision(id);
+}
+
+export function getDecision(id: number): DecisionRow | null {
+  const r = db.prepare("SELECT * FROM cfo_decisions WHERE id = ?").get(id);
+  return r ? parse(r) : null;
+}
+
+export function listDecisions(limit = 50): DecisionRow[] {
+  return (db.prepare("SELECT * FROM cfo_decisions ORDER BY id DESC LIMIT ?").all(limit) as any[]).map(parse);
+}
+
+export function pendingDecisions(): DecisionRow[] {
+  return (db.prepare("SELECT * FROM cfo_decisions WHERE status = 'pending' ORDER BY id ASC").all() as any[]).map(parse);
+}
+
+/**
+ * When the CFO last moved money, for the cooldown: the time a move finished, not when it was proposed (an approved
+ * move may have waited half an hour). A failed move counts too, since part of it may have gone through.
+ */
+export function lastMoveMs(): number | null {
+  const r = db
+    .prepare(
+      `SELECT MAX(updated_at) AS at FROM cfo_decisions
+       WHERE json_extract(action, '$.kind') != 'hold' AND (status = 'executed' OR (status = 'failed' AND json_array_length(steps) > 0))`,
+    )
+    .get() as { at: string | null } | undefined;
+  return r?.at ? Date.parse(r.at) : null;
+}
+
+/** Moves left "running" by a crash or restart: marked failed so they are not mistaken for live ones. Returns their ids. */
+export function failInterrupted(): number[] {
+  const rows = db.prepare("SELECT id FROM cfo_decisions WHERE status = 'running'").all() as { id: number }[];
+  for (const r of rows) updateDecision(r.id, { status: "failed", error: "interrupted by a server restart; check its transactions on HashScan" });
+  return rows.map((r) => r.id);
+}
+
+export function getState(key: string): string | null {
+  const r = db.prepare("SELECT value FROM cfo_state WHERE key = ?").get(key) as { value: string } | undefined;
+  return r?.value ?? null;
+}
+
+export function setState(key: string, value: string) {
+  db.prepare("INSERT INTO cfo_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// HCS audit topic
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const CFO_AGENT = "cfo.autark.eth";
+
+let client: Client | null = null;
+function auditClient(): Client | null {
+  if (!config.cfo.auditTopic || !operatorConfigured()) return null;
+  if (client) return client;
+  client = Client.forName(config.hedera.network);
+  client.setOperator(AccountId.fromString(config.hedera.operatorId), parsePrivateKey(config.hedera.operatorKey));
+  return client;
+}
+
+/** The compact public record of one decision (the full inputs stay in SQLite and on the /cfo API). */
+export function auditMessage(d: DecisionRow): Record<string, unknown> {
+  return {
+    v: 1,
+    ts: d.updated_at,
+    agent: CFO_AGENT,
+    kind: "decision",
+    id: d.id,
+    trigger: d.trigger,
+    source: d.source,
+    action: d.action,
+    status: d.status,
+    reason: d.reason.slice(0, 300),
+    guardrails: d.verdict.reasons.slice(0, 3).map((r) => r.slice(0, 160)),
+    txs: d.steps.map((s) => s.hash),
+    ...(d.decided_by ? { decidedBy: d.decided_by } : {}),
+    ...((d.inputs as any)?.drill ? { drill: (d.inputs as any).drill } : {}),
+  };
+}
+
+/** Writes a decision's final state to the audit topic and records where it landed. Never throws. */
+export async function publishDecision(d: DecisionRow): Promise<DecisionRow> {
+  const c = auditClient();
+  if (!c) return d;
+  try {
+    const res = await new TopicMessageSubmitTransaction().setTopicId(config.cfo.auditTopic).setMessage(JSON.stringify(auditMessage(d))).execute(c);
+    const receipt = await res.getReceipt(c);
+    return (
+      updateDecision(d.id, {
+        hcs_tx_id: res.transactionId.toString(),
+        hcs_sequence: receipt.topicSequenceNumber != null ? Number(receipt.topicSequenceNumber) : null,
+      }) ?? d
+    );
+  } catch (err: any) {
+    log("warn", "cfo: audit submit failed; decision kept in SQLite", { error: String(err?.message ?? err).slice(0, 200) });
+    return d;
+  }
+}
+
+export function auditExplorerUrl(): string | null {
+  return config.cfo.auditTopic ? `https://hashscan.io/${config.hedera.network}/topic/${config.cfo.auditTopic}` : null;
+}

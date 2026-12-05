@@ -1,3 +1,4 @@
+import { defiPulse, pulseInput, pulseOutput } from "../cfo/pulse.js";
 import { Hono } from "hono";
 import { config, NETWORK, USDC_ADDRESS } from "../config.js";
 import { chainRoute } from "../chains/chains.js";
@@ -225,6 +226,21 @@ export function sellerDefs(): SellerDef[] {
       outputSchema: sentimentOutput,
       description: "Sentiment of up to 4 short texts per call (positive, neutral or negative with a 0-1 confidence and a one-line reason), using an LLM.",
       handler: analyseSentiment,
+    },
+    {
+      id: "defi-pulse",
+      name: "DeFi Pulse",
+      category: "data",
+      path: "/pulse",
+      method: "GET",
+      listedPrice: 2000n,
+      payTo: p.defiPulse,
+      inputSchema: pulseInput,
+      outputSchema: pulseOutput,
+      description:
+        "Hedera DeFi market data in one call: HBAR/USD from the network and SaucerSwap, SAUCE from the V1 and V2 pools, the xSAUCE ratio and APY, and Bonzo Lend's pool state. The Autark CFO buys its inputs here.",
+      unavailable: () => (p.defiPulse ? undefined : "PAYTO_DEFI_PULSE is not set"),
+      handler: defiPulse,
     },
     {
       id: BRIEF_ID,

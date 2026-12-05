@@ -16,6 +16,8 @@ import { startSellerProcesses } from "./sellers/supervisor.js";
 import { startResolver } from "./x402/resolver.js";
 import { startEnsSync } from "./registry/ens.js";
 import { getResourceServer } from "./x402/resourceServer.js";
+import { cfoRoutes } from "./cfo/routes.js";
+import { startCfoLoop } from "./cfo/engine.js";
 
 // SELLER_PROCESSES=on: each seller runs as its own process and this server forwards /sellers/<id>/... to it.
 const remote = config.sellerProcesses
@@ -34,12 +36,15 @@ app.route("/registry", registry);
 app.route("/sellers", sellers);
 app.route("/buyer", buyer);
 app.route("/mcp", mcp);
+// Under /registry like the desk's books, so the web app's existing proxy rule reaches it and /cfo stays a page.
+app.route("/registry/cfo", cfoRoutes);
 
 seedRegistry(active);
 markInterruptedRuns();
 startResolver();
 startEnsSync();
 startMcpChecks();
+startCfoLoop();
 
 serve({ fetch: app.fetch, port: config.port }, () => {
   console.log(`Autark API on http://localhost:${config.port}  (public: ${config.publicBaseUrl})`);

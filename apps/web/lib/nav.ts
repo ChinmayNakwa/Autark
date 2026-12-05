@@ -4,6 +4,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/desk", label: "Export Desk" },
   { href: "/marketplace", label: "Marketplace" },
   { href: "/fleet", label: "Fleet" },
+  { href: "/cfo", label: "CFO" },
   { href: "/run", label: "Run task" },
   { href: "/sell", label: "Sell" },
   { href: "/ledger", label: "Ledger" },

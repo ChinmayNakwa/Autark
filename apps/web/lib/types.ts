@@ -606,3 +606,96 @@ export interface FleetView {
   members: FleetMember[];
   refusals: { id: number; ts: string; serviceId: string | null; serviceName: string; reason: string }[];
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// CFO (GET /registry/cfo)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type CfoHealthState = "ok" | "degraded" | "unsafe";
+
+export interface CfoVenueHealth {
+  venue: "xsauce" | "bonzo";
+  state: CfoHealthState;
+  reasons: string[];
+}
+
+export interface CfoAction {
+  kind: "hold" | "stake" | "unstake" | "top_up" | "sweep";
+  /** Tinybars as a string, or "all" for a full unstake. */
+  amount?: string;
+  agent?: string;
+}
+
+export type CfoDataReceipt =
+  | { source: "x402"; service: string; paidTinybars: string; txHash: string | null; explorer: string | null }
+  | { source: "direct"; reason: string };
+
+export interface CfoDecision {
+  id: number;
+  ts: string;
+  trigger: string;
+  source: "llm" | "rules" | "circuit-breaker" | "manual" | string;
+  action: CfoAction;
+  reason: string;
+  verdict: { allowed: boolean; needsApproval: boolean; emergency: boolean; reasons: string[] };
+  status: "running" | "executed" | "held" | "refused" | "pending" | "rejected" | "failed" | "expired";
+  inputs: { data?: CfoDataReceipt; drill?: string | null; note?: string; [k: string]: unknown };
+  steps: { step: string; hash: string; url: string }[];
+  error: string | null;
+  hcs_tx_id: string | null;
+  hcs_sequence: number | null;
+  decided_by: string | null;
+  updated_at: string;
+}
+
+export interface CfoView {
+  agent: string;
+  accountId: string;
+  evmAddress: string;
+  network: string;
+  auto: boolean;
+  intervalMin: number;
+  auditTopic: string | null;
+  auditExplorer: string | null;
+  ledger: { source: "hcs" | "local"; topic: string | null; lastSequence: number | null; events: number };
+  data: CfoDataReceipt;
+  positions: { liquidHbar: number; stakedHbar: number; xsauce: number; sauceValue: number; valuedBy: "v2" | "v1" | "unknown" | "none" };
+  agents: {
+    agent: string;
+    accountId: string;
+    balanceHbar: number;
+    spendPerHourHbar: number;
+    revenuePerHourHbar: number;
+    runwayHours: number | null;
+    reportedStatus: string | null;
+    eventsInWindow: number;
+  }[];
+  market: {
+    ts: string;
+    hbarUsd: { network: number | null; saucer: number | null };
+    hbarPerSauce: { v2: number | null; v1: number | null };
+    xsauceRatio: number | null;
+    stakingApyPct: number | null;
+    bonzo: { paused: boolean; active: boolean; frozen: boolean; oracleOk: boolean; preflightOk: boolean; preflightReason: string | null; liquidity: string } | null;
+  };
+  venues: { xsauce: CfoVenueHealth; bonzo: CfoVenueHealth };
+  policy: {
+    maxMoveHbar: number;
+    approveAboveHbar: number;
+    gasReserveHbar: number;
+    minRunwayHours: number;
+    targetRunwayHours: number;
+    cooldownMin: number;
+    gasPerCallHbar: number;
+    requireBreakEven: boolean;
+    horizonDays: number;
+    sweepEnabled: boolean;
+    maxSlippageBps: number;
+    maxPriceDeviationPct: number;
+    maxPoolGapPct: number;
+    maxJumpPct: number;
+  };
+  drills: Record<string, string>;
+  decisions: CfoDecision[];
+  pending: CfoDecision[];
+}

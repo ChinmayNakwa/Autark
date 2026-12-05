@@ -33,7 +33,7 @@ describe("catalogue grouping", () => {
 
   it("keeps different jobs in the same category apart", () => {
     const data = groups.filter((g) => g.category === "data").map((g) => [...g.memberIds].sort().join("+"));
-    expect(data.sort()).toEqual(["city-info", "fx-rates+junk-fx"]);
+    expect(data.sort()).toEqual(["city-info", "defi-pulse", "fx-rates+junk-fx"]);
     const inference = groups.filter((g) => g.category === "inference").map((g) => g.memberIds[0]);
     expect(inference.sort()).toEqual(["hindi-summary", "sentiment", "travel-brief"]);
   });

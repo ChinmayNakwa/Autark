@@ -2,6 +2,7 @@ import useSWR from "swr";
 import { fetcher, servicesUrl, type ServiceQuery } from "./api";
 import type {
   AgentWalletInfo,
+  CfoView,
   AttackSummary,
   CompareResponse,
   FleetView,
@@ -76,6 +77,10 @@ export function useAgentWallet(enabled: boolean) {
 }
 
 /** The agent fleet on ENS: each name's records, the listing it drives, and what the ENS check refused. */
+export function useCfo() {
+  return useSWR<CfoView>("/registry/cfo", fetcher, { refreshInterval: 15000 });
+}
+
 export function useFleet() {
   return useSWR<FleetView>("/registry/ens/fleet", fetcher, { refreshInterval: 10000 });
 }
