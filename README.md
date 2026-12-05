@@ -20,7 +20,7 @@
 | ENS — Best Integration with ENSv2 | [`FEEDBACK_ENS.md`](FEEDBACK_ENS.md) |
 | ParticleCS — Bloxchain governed app | [`FEEDBACK_PARTICLECS.md`](FEEDBACK_PARTICLECS.md) · builder notes [`FEEDBACK.md`](FEEDBACK.md) |
 
-Also: [`docs/PRIZES.md`](docs/PRIZES.md) · [`docs/PLAN.md`](docs/PLAN.md) · [`docs/HANDOFF_CHINMAY.md`](docs/HANDOFF_CHINMAY.md)
+Operational guides: [`docs/CFO.md`](docs/CFO.md) · [`docs/ENS_WATCHER.md`](docs/ENS_WATCHER.md) · [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md) · [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md)
 
 ---
 
@@ -54,7 +54,7 @@ Firm UI  /desk  ·  Fleet /fleet  ·  CFO /cfo  ·  Governance /governance
 apps/api       Hono API — x402 sellers, Scout, desk, ENS, CFO, MCP, Warden
 apps/web       Next.js — Marketplace, Run, Fleet, Desk, CFO, Governance, Ledger
 packages/      core, rail-hedera, ens, governance (Bloxchain)
-docs/          CFO, ENS watcher, governance, Bloxchain, prizes
+docs/          CFO, ENS watcher, governance, Bloxchain (ops only)
 scripts/       e2e-prize, desk-demo, accounts, balances
 ```
 
@@ -81,10 +81,18 @@ cp .env.example apps/api/.env
 
 npm test
 npm run typecheck
+npm run build        # production build (API start + Next)
 npm run dev          # API http://localhost:4021 · web http://localhost:3000
 ```
 
-Web wallet (optional): create `apps/web/.env.local` with `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (Reown). MetaMask sign-in also works without it.
+**Production-style (after build):**
+
+```bash
+npm run start -w @autark/api     # API on PORT (default 4021)
+npm run start -w @autark/web     # Next on :3000 (set API proxy / PUBLIC_BASE_URL)
+```
+
+Web wallet (optional): create `apps/web/.env.local` with `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (Reown). MetaMask sign-in also works without it. **Never commit** `apps/api/.env` or `.env.local`.
 
 ---
 

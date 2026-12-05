@@ -1,4 +1,4 @@
-/** Shared ledger / status event shapes (PLAN.md §8). SQLite today; HCS sink tomorrow. */
+/** Shared ledger / status event shapes. SQLite locally; HCS for public books. */
 
 export type LedgerKind = "revenue" | "cogs" | "inference" | "transfer";
 

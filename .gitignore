@@ -20,3 +20,8 @@ coverage/
 
 # local editor/agent settings
 .claude/
+
+.cursor/
+*.mp4
+.turbo/
+
