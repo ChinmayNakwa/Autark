@@ -8,6 +8,7 @@ import type {
   EnsWatcherView,
   FleetView,
   GovernanceView,
+  WardenView,
   Info,
   QueueStatus,
   StakeOverview,
@@ -86,6 +87,11 @@ export function useCfo() {
 /** The spawn / prune review queue and the allowed vs rejected log. */
 export function useGovernance() {
   return useSWR<GovernanceView>("/registry/governance", fetcher, { refreshInterval: 10000 });
+}
+
+/** The Bloxchain Warden: its account, rules and the requests held on it (read from Sepolia, cached 15 s). */
+export function useWarden() {
+  return useSWR<WardenView>("/registry/governance/warden", fetcher, { refreshInterval: 15000 });
 }
 
 export function useEnsWatcher() {

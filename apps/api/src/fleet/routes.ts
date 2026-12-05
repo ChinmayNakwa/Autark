@@ -9,6 +9,8 @@ import { etherscanTx } from "./ensWrite.js";
 import { GovernanceError, approveProposal, cancelProposal, listActions, listProposals, openProposals } from "./governance.js";
 import { governanceEnabled, governanceTick, lastLoopRun } from "./loop.js";
 import { amount } from "./format.js";
+import { WardenError, decide } from "../warden/account.js";
+import { wardenView } from "../warden/view.js";
 
 export const governanceRoutes = new Hono();
 
@@ -23,10 +25,10 @@ const fail = (c: Context, err: any) =>
 
 export interface LogEntry {
   ts: string;
-  source: "proposal" | "watcher" | "payment check";
+  source: "proposal" | "watcher" | "payment check" | "warden";
   name: string;
   action: string;
-  verdict: "allowed" | "rejected";
+  verdict: "allowed" | "rejected" | "held";
   reason: string | null;
   chain: "sepolia" | "hedera" | null;
   url: string | null;
@@ -40,9 +42,9 @@ export interface LogEntry {
 export function governanceLog(limit = 80): LogEntry[] {
   const proposals: LogEntry[] = listActions(limit).map((a) => ({
     ts: a.ts,
-    source: "proposal",
+    source: a.action.startsWith("warden: ") ? "warden" : "proposal",
     name: a.name,
-    action: a.action,
+    action: a.action.replace(/^warden: /, ""),
     verdict: a.verdict,
     reason: a.reason,
     chain: a.chain,
@@ -139,3 +141,24 @@ governanceRoutes.post("/proposals/:id/cancel", async (c) => {
     return fail(c, err);
   }
 });
+
+// ---- the Warden (Bloxchain governed account) -----------------------------------------------------------------------
+
+governanceRoutes.get("/warden", async (c) => c.json(await wardenView(c.req.query("fresh") === "1")));
+
+for (const decision of ["approve", "cancel"] as const) {
+  governanceRoutes.post(`/warden/:txId/${decision}`, async (c) => {
+    const denied = admin(c);
+    if (denied) return denied;
+    const txId = c.req.param("txId");
+    if (!/^\d+$/.test(txId)) return c.json({ error: "txId must be a number" }, 400);
+    try {
+      const out = await decide(BigInt(txId), decision, await decider(c));
+      await wardenView(true);
+      return c.json({ txId, ...out, url: `https://sepolia.etherscan.io/tx/${out.hash}` });
+    } catch (err: any) {
+      const status = err instanceof WardenError && /not pending/.test(err.message) ? 409 : 502;
+      return c.json({ error: String(err?.shortMessage ?? err?.message ?? err).slice(0, 300) }, status);
+    }
+  });
+}

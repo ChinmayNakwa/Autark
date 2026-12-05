@@ -174,9 +174,9 @@ Several actors, one or many Accounts, rules enforced on-chain. Not a single bot 
 Directions: multi-actor Accounts (split permissions across agents, checks, humans); coordinated Account fleets (treasuries, markets, autonomous services); review-before-settle flows (routine ops pre-approved, sensitive actions held for review); composable stacks (with DeFi, agent identity, payment rails). Extending the Account contract is optional.
 
 Qualification:
-- [ ] Latest public `@bloxchain/contracts` and `@bloxchain/sdk`, current official deployment addresses
-- [ ] Deployed on an officially supported network with at least one governed Account
-- [ ] Public GitHub repo (setup, architecture, explorer/tx links)
+- [x] Latest public `@bloxchain/contracts` and `@bloxchain/sdk`, current official deployment addresses (2.0.0 / 2.0.2, CreateX catalog v1.1.0)
+- [x] Deployed on an officially supported network with at least one governed Account (Sepolia, `0x50b6C878…3576`)
+- [x] Public GitHub repo (setup, architecture, explorer/tx links): [`docs/BLOXCHAIN.md`](BLOXCHAIN.md)
 - [ ] **2–4 minute** demo video showing both an allowed and a rejected action enforced on-chain
 - [ ] [Bloxchain Builder Feedback Form](https://forms.gle/DKkTisEkeEeh7nay7) completed with repo URL; completion noted in the submission write-up
 

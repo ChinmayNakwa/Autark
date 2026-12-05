@@ -11,14 +11,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNow } from "@/lib/clock";
 import { clock } from "@/lib/format";
-import { useGovernance } from "@/lib/hooks";
-import type { GovernanceLogEntry, GovernanceProposal, GovernanceView } from "@/lib/types";
+import { useGovernance, useWarden } from "@/lib/hooks";
+import type { GovernanceLogEntry, GovernanceProposal, GovernanceView, WardenView } from "@/lib/types";
 
 const API = "/registry/governance";
 const TOKEN_KEY = "autark-admin-token";
 
 const KIND_LABEL: Record<GovernanceProposal["kind"], string> = { repoint: "Prune: repoint", retire: "Prune: drop", spawn: "Spawn" };
-const SOURCE_LABEL: Record<GovernanceLogEntry["source"], string> = { proposal: "review", watcher: "status watcher", "payment check": "payment check" };
+const SOURCE_LABEL: Record<GovernanceLogEntry["source"], string> = {
+  proposal: "review",
+  watcher: "status watcher",
+  "payment check": "payment check",
+  warden: "Bloxchain Warden",
+};
 const chainLink = (e: GovernanceLogEntry) => (e.chain === "sepolia" ? "Etherscan" : e.chain === "hedera" ? "HashScan" : "open");
 
 /** "in 4 min" / "4 min ago" from an ISO time. */
@@ -35,7 +40,8 @@ export default function GovernancePage() {
   const { mutate } = useSWRConfig();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"all" | "allowed" | "rejected">("all");
+  const [filter, setFilter] = useState<"all" | "allowed" | "held" | "rejected">("all");
+  const warden = useWarden();
   const now = useNow(15_000);
 
   useEffect(() => {
@@ -70,7 +76,7 @@ export default function GovernancePage() {
       const j = await res.json().catch(() => null);
       if (!res.ok) throw new Error(j?.error ?? `request failed (${res.status})`);
       toast.success(done(j));
-      await mutate(API);
+      await Promise.all([mutate(API), mutate(`${API}/warden`)]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -167,6 +173,8 @@ export default function GovernancePage() {
         )}
       </section>
 
+      <Warden view={warden.data} loading={warden.isLoading} now={now} busy={busy} act={admin} />
+
       <section className="mt-8 grid gap-4 lg:grid-cols-2">
         <Watching run={run} now={now} />
         <SpawnCard run={run} settings={data?.settings} />
@@ -176,7 +184,7 @@ export default function GovernancePage() {
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 className="text-xs uppercase tracking-widest text-muted-foreground">Allowed vs rejected</h2>
           <div className="flex gap-1">
-            {(["all", "allowed", "rejected"] as const).map((f) => (
+            {(["all", "allowed", "held", "rejected"] as const).map((f) => (
               <Button key={f} size="sm" variant={filter === f ? "default" : "outline"} onClick={() => setFilter(f)}>
                 {f}
               </Button>
@@ -239,6 +247,139 @@ export default function GovernancePage() {
 }
 
 type Run = Extract<NonNullable<GovernanceView["lastRun"]>, { sellers: unknown }>;
+
+const short = (a: string | null) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—");
+
+/** The Bloxchain Warden: who holds which role, the rules it enforces on-chain, and the requests held on it. */
+function Warden({
+  view,
+  loading,
+  now,
+  busy,
+  act,
+}: {
+  view?: WardenView;
+  loading: boolean;
+  now: number;
+  busy: string | null;
+  act: (label: string, path: string, done: (j: any) => string) => Promise<void>;
+}) {
+  return (
+    <section className="mt-8">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <h2 className="text-xs uppercase tracking-widest text-muted-foreground">Warden · Bloxchain governed account on Sepolia</h2>
+        {view?.accountUrl ? (
+          <a href={view.accountUrl} target="_blank" rel="noreferrer" className="font-mono text-xs underline-offset-4 hover:underline">
+            {short(view.account)} ↗
+          </a>
+        ) : null}
+      </div>
+      {!view && loading ? (
+        <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted-foreground">Reading the account…</p>
+      ) : !view?.enabled ? (
+        <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted-foreground">
+          Not set up. Run <code className="font-mono">npm run warden:setup -w @autark/api</code>.
+        </p>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border border-border p-4">
+            <p className="text-sm text-muted-foreground">
+              The fleet's routine ENS records are edited through this account, not by a bare key. The agent key may edit{" "}
+              {view.textKeys.map((k, i) => (
+                <span key={k}>
+                  {i ? " and " : ""}
+                  <code className="font-mono text-xs">{k}</code>
+                </span>
+              ))}{" "}
+              at once; a payee change it can only request, and it waits here for the owner.
+            </p>
+            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+              <dt className="text-muted-foreground">owner (approves)</dt>
+              <dd className="font-mono">{short(view.owner)}</dd>
+              <dt className="text-muted-foreground">agent (requests)</dt>
+              <dd className="font-mono">{short(view.agent)}</dd>
+              <dt className="text-muted-foreground">broadcaster (submits)</dt>
+              <dd className="font-mono">{short(view.broadcaster)}</dd>
+              <dt className="text-muted-foreground">time lock</dt>
+              <dd>{view.timeLockHours === null ? "—" : `${view.timeLockHours} h on the direct path; the owner's signed approval does not wait`}</dd>
+            </dl>
+            {view.error ? <p className="mt-3 text-xs text-warn">Could not read the account: {view.error}</p> : null}
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/30 text-left text-[11px] uppercase tracking-widest text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2">Attempt</th>
+                  <th className="px-3 py-2">Outcome</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.rules.map((r) => (
+                  <tr key={r.action} className="border-t border-border/60 align-top">
+                    <td className="px-3 py-2">
+                      {r.action}
+                      <div className="text-xs text-muted-foreground">{r.enforcedBy}</div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <StatusBadge status={r.outcome} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {view?.enabled ? (
+        <div className="mt-4">
+          <h3 className="mb-2 text-xs uppercase tracking-widest text-warn">Held on-chain</h3>
+          {!view.pending.length ? (
+            <p className="rounded-xl border border-border px-4 py-4 text-sm text-muted-foreground">No request is held on the account.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {view.pending.map((p) => (
+                <li key={p.txId} className="rounded-xl border border-warn/40 bg-warn/5 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs text-muted-foreground">record #{p.txId}</span>
+                      <span className="text-xs uppercase tracking-widest text-muted-foreground">{p.operation}</span>
+                      <span className="font-mono text-sm">{p.name ?? "?"}</span>
+                      <span className="text-sm">
+                        → <span className="font-mono">{p.value ?? "?"}</span>
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button size="sm" disabled={busy !== null} onClick={() => act(`w-approve-${p.txId}`, `/warden/${p.txId}/approve`, (j) => `Record #${p.txId}: ${j.status ?? "approved"}`)}>
+                        {busy === `w-approve-${p.txId}` ? "Signing…" : "Approve"}
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(`w-cancel-${p.txId}`, `/warden/${p.txId}/cancel`, () => `Record #${p.txId} cancelled on-chain`)}>
+                        {busy === `w-cancel-${p.txId}` ? "Signing…" : "Cancel"}
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Requested by the agent key {short(p.requester)}
+                    {p.requestedUrl ? (
+                      <>
+                        {" "}
+                        (
+                        <a href={p.requestedUrl} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
+                          Etherscan ↗
+                        </a>
+                        )
+                      </>
+                    ) : null}
+                    . The direct path could approve it {relative(p.releaseTime, now)}; approving here signs as the owner and runs it now, cancelling ends it on-chain.
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
 
 function Watching({ run, now }: { run: Run | null; now: number }) {
   return (

@@ -102,6 +102,19 @@ export const config = {
       return Boolean(this.parent && this.rpc && env("ENS_SYNC", "1") !== "0");
     },
   },
+  /**
+   * The Warden: a Bloxchain governed account (BasicAccount on Sepolia) that holds scoped ENS resolver roles for the
+   * fleet. The agent key may make routine text edits through it at once, and may only *request* a payee change, which
+   * waits for the owner (ENS_ADMIN_KEY) to approve or cancel. Keys are written by scripts/warden-setup.ts.
+   */
+  warden: {
+    account: env("WARDEN_ACCOUNT") as `0x${string}` | "",
+    broadcasterKey: env("WARDEN_BROADCASTER_KEY") as `0x${string}` | "",
+    agentKey: env("WARDEN_AGENT_KEY") as `0x${string}` | "",
+    get enabled() {
+      return Boolean(this.account && this.broadcasterKey && this.agentKey && config.ens.adminKey && config.ens.rpc && config.ens.resolver);
+    },
+  },
   /** @deprecated EVM RPC used only by the old Base Sepolia payment code. */
   rpcUrl: env("EVM_RPC", env("BASE_SEPOLIA_RPC", "https://sepolia.base.org")),
   // The shared demo buyer: an ECDSA (secp256k1) key, hex. On Hedera the account id is needed too.

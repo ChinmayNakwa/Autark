@@ -17,13 +17,17 @@
     "ens:register": "tsx scripts/ens-register.ts",
     "tunnel": "tsx scripts/tunnel.ts",
     "hire": "tsx scripts/hire-by-name.ts",
-    "fleet:standby": "tsx scripts/fleet-standby.ts"
+    "fleet:standby": "tsx scripts/fleet-standby.ts",
+    "warden:setup": "tsx scripts/warden-setup.ts",
+    "warden:demo": "tsx scripts/warden-demo.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.96",
     "@autark/core": "*",
     "@autark/ens": "*",
     "@autark/rail-hedera": "*",
+    "@bloxchain/contracts": "2.0.0",
+    "@bloxchain/sdk": "2.0.2",
     "@hiero-ledger/proto": "^2.32.0",
     "@hiero-ledger/sdk": "^2.90.1",
     "@hono/node-server": "^2.1.5",

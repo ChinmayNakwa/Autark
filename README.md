@@ -10,7 +10,7 @@
 | Identity / discovery | **ENSv2** on Sepolia (`*.autark.eth`), status synced from HCS |
 | Export Desk | `desk.autark.eth` — Most Profitable Agent target |
 | Treasury | **CFO** (`cfo.autark.eth`) — SaucerSwap xSAUCE + guardrails |
-| Governance | Spawn / prune review queue on `/governance` ([`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)); **Bloxchain** not started ([`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md)) |
+| Governance | **Bloxchain Warden** on Sepolia: ENS edits allowed / held / rejected on-chain ([`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md)); spawn / prune review queue ([`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)) |
 
 Plans: [`docs/PLAN.md`](docs/PLAN.md) · Prizes: [`docs/PRIZES.md`](docs/PRIZES.md) · Chinmay handoff: [`docs/HANDOFF_CHINMAY.md`](docs/HANDOFF_CHINMAY.md)
 
@@ -53,7 +53,7 @@ Margin stays on the desk account (`PAYTO_TRAVEL_BRIEF` / spend wallet). Books an
 apps/api     Hono API: x402 sellers, Scout, registry, desk, ENS sync/watcher, CFO, MCP
 apps/web     Next.js 16 — Marketplace, Run, Fleet, Desk, CFO, Ledger, …
 packages/    core, rail-hedera, ens
-docs/        plans, prize notes, ENS watcher, governance, CFO, Bloxchain gap
+docs/        plans, prize notes, ENS watcher, governance, CFO, Bloxchain Warden
 scripts/     e2e-prize, desk-demo, accounts, balances
 ```
 
@@ -114,7 +114,7 @@ Web HashPack: `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in `apps/web/.env.local` (R
 | ENS fleet, watcher, `desk.autark.eth`, public hire | Done |
 | Spawn / prune loop + Governance page (own review queue) | Done |
 | CFO / Smartest DeFi (SaucerSwap path) | Done |
-| Bloxchain Warden | Not started — [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md) |
+| Bloxchain Warden (governed account, allowed / held / rejected on Sepolia) | Done — [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md), feedback in [`FEEDBACK.md`](FEEDBACK.md) |
 
 ## License
 

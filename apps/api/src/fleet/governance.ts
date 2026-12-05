@@ -155,7 +155,8 @@ export interface ActionRow {
   proposalId: number | null;
   name: string;
   action: string;
-  verdict: "allowed" | "rejected";
+  /** held: a Warden request waiting on-chain for the owner. */
+  verdict: "allowed" | "rejected" | "held";
   reason: string | null;
   chain: "sepolia" | "hedera" | null;
   tx: string | null;

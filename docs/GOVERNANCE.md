@@ -2,8 +2,8 @@
 
 The fleet under `autark.eth` changes shape from its own books, but no name is written on its own say-so. A loop in the API
 proposes changes, each proposal waits on `/governance` for a person, and approving re-checks it against the chain before
-anything is written. This is our own review queue; Bloxchain (see [`BLOXCHAIN.md`](./BLOXCHAIN.md)) can take over the
-"who may write" part later without changing the loop.
+anything is written. This is our own review queue. The agents' own record edits go through the Bloxchain Warden instead
+(see [`BLOXCHAIN.md`](./BLOXCHAIN.md)): routine edits run at once, payee changes are held on-chain for the owner.
 
 Code: `apps/api/src/fleet/` (`loop.ts` plans and executes, `governance.ts` is the queue, `sellerStatus.ts`,
 `childDesk.ts`, `ensWrite.ts`, `accounts.ts`). Page: `apps/web/app/governance/page.tsx`.

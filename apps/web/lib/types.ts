@@ -739,10 +739,10 @@ export interface GovernanceProposal {
 
 export interface GovernanceLogEntry {
   ts: string;
-  source: "proposal" | "watcher" | "payment check";
+  source: "proposal" | "watcher" | "payment check" | "warden";
   name: string;
   action: string;
-  verdict: "allowed" | "rejected";
+  verdict: "allowed" | "rejected" | "held";
   reason: string | null;
   chain: "sepolia" | "hedera" | null;
   url: string | null;
@@ -788,4 +788,30 @@ export interface GovernanceView {
   proposals: GovernanceProposal[];
   children: { serviceId: string; label: string; kind: "child" | "standby"; parent: string | null; accountId: string; evm: string; createdAt: string; name: string | null }[];
   log: GovernanceLogEntry[];
+}
+
+/** The Bloxchain Warden: the governed account that holds the fleet's scoped ENS roles. */
+export interface WardenView {
+  enabled: boolean;
+  account: string | null;
+  accountUrl: string | null;
+  owner: string | null;
+  broadcaster: string | null;
+  agent: string | null;
+  resolver: string | null;
+  timeLockHours: number | null;
+  textKeys: string[];
+  rules: { action: string; outcome: "allowed" | "held" | "rejected"; enforcedBy: string }[];
+  pending: {
+    txId: string;
+    operation: string;
+    name: string | null;
+    key: string | null;
+    value: string | null;
+    requester: string;
+    releaseTime: string | null;
+    requestedUrl: string | null;
+  }[];
+  checkedAt: string | null;
+  error: string | null;
 }
