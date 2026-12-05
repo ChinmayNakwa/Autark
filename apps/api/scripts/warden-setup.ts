@@ -6,11 +6,11 @@
  *   2. gas       a little Sepolia ETH from the owner (ENS_ADMIN_KEY) to the broadcaster and the agent
  *   3. mint      the account, owned by the ENS admin key, 1-day time lock (BasicAccount's floor)
  *   4. guard     register setText / setAddress, whitelist the fleet's resolver for both
- *   5. roles     FLEET_AGENT role for the agent key, and the grants in src/warden/policy.ts
+ *   5. roles     FLEET_AGENT role for the agent key, and the grants in packages/governance/src/ens-warden.ts
  *   6. ENS       the resolver grants the account setText on the routine keys and setAddress on the payee record
  *   7. check     flowReadiness on both flows
  *
- *   npm run warden:setup -w @autark/api
+ *   npm run blox:ens:setup
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import "../src/config.js"; // loads apps/api/.env
@@ -47,7 +47,7 @@ import { permissionedResolverAbi } from "@autark/ens";
 import { type Hex, createPublicClient, createWalletClient, encodeFunctionData, formatEther, http, keccak256, parseEther, toHex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { AGENT_ROLE, AGENT_ROLE_NAME, FUNCTIONS, GRANTS, PAYEE_COIN_TYPE, SET_ADDRESS, SET_TEXT, WARDEN_TEXT_KEYS, grantBitmap } from "../src/warden/policy.js";
+import { AGENT_ROLE, AGENT_ROLE_NAME, FUNCTIONS, GRANTS, PAYEE_COIN_TYPE, SET_ADDRESS, SET_TEXT, WARDEN_TEXT_KEYS, grantBitmap } from "@autark/governance";
 
 const ENV = new URL("../.env", import.meta.url);
 const envText = () => (existsSync(ENV) ? readFileSync(ENV, "utf8") : "");

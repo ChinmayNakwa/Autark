@@ -1,6 +1,7 @@
 import { config } from "../config.js";
+import { currentWarden, withWarden, type WardenCtx } from "./ctx.js";
 import { addressOf, guardAs, pendingRequests } from "./account.js";
-import { WARDEN_TEXT_KEYS } from "./policy.js";
+import { WARDEN_TEXT_KEYS } from "@autark/governance";
 
 /** What the Governance page shows about the Warden: the account, its rules, and the requests held on it. */
 export interface WardenView {
@@ -36,33 +37,35 @@ const RULES: WardenView["rules"] = [
   { action: "Any other contract or function", outcome: "rejected", enforcedBy: "Bloxchain: target not whitelisted" },
 ];
 
-let cache: { at: number; view: WardenView } | null = null;
-let inflight: Promise<WardenView> | null = null;
-let timeLockHours: number | null = null;
+const cache = new Map<string, { at: number; view: WardenView }>();
+const inflight = new Map<string, Promise<WardenView>>();
+const timeLocks = new Map<string, number>();
+const walletsReady = (w: WardenCtx) => Boolean(w.account && w.broadcasterKey && w.agentKey && w.ownerKey && config.ens.rpc && w.resolver);
 
 async function build(): Promise<WardenView> {
+  const w = currentWarden();
   const base: WardenView = {
-    enabled: config.warden.enabled,
-    account: config.warden.account || null,
-    accountUrl: config.warden.account ? `https://sepolia.etherscan.io/address/${config.warden.account}` : null,
+    enabled: walletsReady(w),
+    account: w.account || null,
+    accountUrl: w.account ? `https://sepolia.etherscan.io/address/${w.account}` : null,
     owner: null,
     broadcaster: null,
     agent: null,
-    resolver: config.ens.resolver || null,
-    timeLockHours,
+    resolver: w.resolver || null,
+    timeLockHours: timeLocks.get(w.account) ?? null,
     textKeys: WARDEN_TEXT_KEYS,
     rules: RULES,
     pending: [],
     checkedAt: null,
     error: null,
   };
-  if (!config.warden.enabled) return base;
+  if (!base.enabled) return base;
   base.owner = addressOf("owner");
   base.broadcaster = addressOf("broadcaster");
   base.agent = addressOf("agent");
   try {
-    timeLockHours ??= Number(await guardAs("owner").getTimeLockPeriodSec()) / 3600;
-    base.timeLockHours = timeLockHours;
+    if (!timeLocks.has(w.account)) timeLocks.set(w.account, Number(await guardAs("owner").getTimeLockPeriodSec()) / 3600);
+    base.timeLockHours = timeLocks.get(w.account) ?? null;
     base.pending = (await pendingRequests()).map((r) => ({
       txId: r.txId,
       operation: r.operation,
@@ -80,13 +83,18 @@ async function build(): Promise<WardenView> {
   return base;
 }
 
-/** Read from the chain at most every 15 s, however often the page polls. */
+/** Read from the chain at most every 15 s per account, however often the page polls. */
 export async function wardenView(fresh = false): Promise<WardenView> {
-  if (!fresh && cache && Date.now() - cache.at < 15_000) return cache.view;
-  inflight ??= build().finally(() => {
-    inflight = null;
-  });
-  const view = await inflight;
-  cache = { at: Date.now(), view };
+  const w = currentWarden();
+  const key = w.account || "";
+  const hit = cache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < 15_000) return hit.view;
+  let p = inflight.get(key);
+  if (!p) {
+    p = withWarden(w, build).finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  const view = await p;
+  cache.set(key, { at: Date.now(), view });
   return view;
 }

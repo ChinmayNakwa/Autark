@@ -10,7 +10,7 @@
 | Identity / discovery | **ENSv2** on Sepolia (`*.autark.eth`), status synced from HCS |
 | Export Desk | `desk.autark.eth` — Most Profitable Agent target |
 | Treasury | **CFO** (`cfo.autark.eth`) — SaucerSwap xSAUCE + guardrails |
-| Governance | **Bloxchain Warden** on Sepolia: ENS edits allowed / held / rejected on-chain ([`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md)); spawn / prune review queue ([`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)) |
+| Governance | Spawn / prune review queue on `/governance` ([`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)); **Bloxchain** Warden live on Sepolia ([`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md)) |
 
 Plans: [`docs/PLAN.md`](docs/PLAN.md) · Prizes: [`docs/PRIZES.md`](docs/PRIZES.md) · Chinmay handoff: [`docs/HANDOFF_CHINMAY.md`](docs/HANDOFF_CHINMAY.md)
 
@@ -114,7 +114,7 @@ Web HashPack: `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in `apps/web/.env.local` (R
 | ENS fleet, watcher, `desk.autark.eth`, public hire | Done |
 | Spawn / prune loop + Governance page (own review queue) | Done |
 | CFO / Smartest DeFi (SaucerSwap path) | Done |
-| Bloxchain Warden (governed account, allowed / held / rejected on Sepolia) | Done — [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md), feedback in [`FEEDBACK.md`](FEEDBACK.md) |
+| Bloxchain Warden | Live on Sepolia — [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md) (`npm run blox:demo`) |
 
 ## License
 

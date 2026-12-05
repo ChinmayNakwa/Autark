@@ -1,21 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useSWRConfig } from "swr";
+import { useAuth } from "@/components/auth/auth-provider";
+import { OperatorStatus } from "@/components/auth/operator-status";
 import { PageIntro } from "@/components/page-intro";
 import { Stat } from "@/components/stat";
 import { StatusBadge } from "@/components/status-badge";
 import { AddrLink } from "@/components/tx-link";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useNow } from "@/lib/clock";
 import { clock } from "@/lib/format";
 import { useGovernance, useWarden } from "@/lib/hooks";
 import type { GovernanceLogEntry, GovernanceProposal, GovernanceView, WardenView } from "@/lib/types";
 
 const API = "/registry/governance";
-const TOKEN_KEY = "autark-admin-token";
 
 const KIND_LABEL: Record<GovernanceProposal["kind"], string> = { repoint: "Prune: repoint", retire: "Prune: drop", spawn: "Spawn" };
 const SOURCE_LABEL: Record<GovernanceLogEntry["source"], string> = {
@@ -38,39 +38,18 @@ function relative(iso: string | null, now: number): string {
 export default function GovernancePage() {
   const { data, error, isLoading } = useGovernance();
   const { mutate } = useSWRConfig();
-  const [token, setToken] = useState("");
+  const { operator } = useAuth();
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "allowed" | "held" | "rejected">("all");
   const warden = useWarden();
   const now = useNow(15_000);
 
-  useEffect(() => {
-    try {
-      setToken(sessionStorage.getItem(TOKEN_KEY) ?? "");
-    } catch {
-      // storage blocked: the token just is not remembered
-    }
-  }, []);
-
-  const saveToken = (v: string) => {
-    setToken(v);
-    try {
-      sessionStorage.setItem(TOKEN_KEY, v);
-    } catch {
-      // ignore
-    }
-  };
-
   async function admin(label: string, path: string, done: (j: any) => string) {
-    if (!token) {
-      toast.error("Enter the admin token first");
-      return;
-    }
     setBusy(label);
     try {
       const res = await fetch(`${API}${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-admin-token": token },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({ by: "governance page" }),
       });
       const j = await res.json().catch(() => null);
@@ -93,7 +72,7 @@ export default function GovernancePage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-10">
       <PageIntro
-        eyebrow="our fleet · ensv2 · review before settle"
+        eyebrow="autark's fleet · live · ensv2 · review before settle"
         title="Governance"
         description="The fleet grows and prunes itself on ENS, but never on its own say-so. Each seller publishes its own status from its wallet; an agent insolvent for a full period is proposed for replacement by another verified seller doing the same job, and a desk that keeps making money is proposed a child with its own funded account. Every proposal waits here for a person. Approving re-checks it against the chain before anything is written, and every write or refusal lands in the log below with its transaction."
       />
@@ -120,22 +99,17 @@ export default function GovernancePage() {
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 className="text-xs uppercase tracking-widest text-warn">Waiting for a person</h2>
           <div className="flex flex-wrap items-center gap-2">
-            <Input
-              type="password"
-              placeholder="admin token"
-              value={token}
-              onChange={(e) => saveToken(e.target.value)}
-              className="h-8 w-40 font-mono text-xs"
-              aria-label="Admin token"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => admin("run", "/run", (j) => (j.filed?.length ? `Filed ${j.filed.length} proposal(s)` : "Checked: nothing new to propose"))}
-            >
-              {busy === "run" ? "Checking…" : "Check now"}
-            </Button>
+            <OperatorStatus />
+            {operator ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => admin("run", "/run", (j) => (j.filed?.length ? `Filed ${j.filed.length} proposal(s)` : "Checked: nothing new to propose"))}
+              >
+                {busy === "run" ? "Checking…" : "Check now"}
+              </Button>
+            ) : null}
           </div>
         </div>
         {!isLoading && !data?.pending.length ? (
@@ -152,7 +126,7 @@ export default function GovernancePage() {
                   </div>
                   {p.status === "executing" ? (
                     <StatusBadge status="executing" />
-                  ) : (
+                  ) : operator ? (
                     <div className="flex gap-2">
                       <Button size="sm" disabled={busy !== null} onClick={() => admin(`approve-${p.id}`, `/proposals/${p.id}/approve`, (j) => `#${p.id}: ${j.status}${j.error ? ` (${j.error})` : ""}`)}>
                         {busy === `approve-${p.id}` ? "Writing…" : "Approve"}
@@ -161,7 +135,7 @@ export default function GovernancePage() {
                         Cancel
                       </Button>
                     </div>
-                  )}
+                  ) : null}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">{p.reason}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -173,7 +147,7 @@ export default function GovernancePage() {
         )}
       </section>
 
-      <Warden view={warden.data} loading={warden.isLoading} now={now} busy={busy} act={admin} />
+      <Warden view={warden.data} loading={warden.isLoading} now={now} busy={busy} operator={operator} act={admin} />
 
       <section className="mt-8 grid gap-4 lg:grid-cols-2">
         <Watching run={run} now={now} />
@@ -256,12 +230,14 @@ function Warden({
   loading,
   now,
   busy,
+  operator,
   act,
 }: {
   view?: WardenView;
   loading: boolean;
   now: number;
   busy: string | null;
+  operator: boolean;
   act: (label: string, path: string, done: (j: any) => string) => Promise<void>;
 }) {
   return (
@@ -278,7 +254,7 @@ function Warden({
         <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted-foreground">Reading the account…</p>
       ) : !view?.enabled ? (
         <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted-foreground">
-          Not set up. Run <code className="font-mono">npm run warden:setup -w @autark/api</code>.
+          Not set up. Run <code className="font-mono">npm run blox:ens:setup</code>.
         </p>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -348,14 +324,16 @@ function Warden({
                         → <span className="font-mono">{p.value ?? "?"}</span>
                       </span>
                     </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" disabled={busy !== null} onClick={() => act(`w-approve-${p.txId}`, `/warden/${p.txId}/approve`, (j) => `Record #${p.txId}: ${j.status ?? "approved"}`)}>
-                        {busy === `w-approve-${p.txId}` ? "Signing…" : "Approve"}
-                      </Button>
-                      <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(`w-cancel-${p.txId}`, `/warden/${p.txId}/cancel`, () => `Record #${p.txId} cancelled on-chain`)}>
-                        {busy === `w-cancel-${p.txId}` ? "Signing…" : "Cancel"}
-                      </Button>
-                    </div>
+                    {operator ? (
+                      <div className="flex gap-2">
+                        <Button size="sm" disabled={busy !== null} onClick={() => act(`w-approve-${p.txId}`, `/warden/${p.txId}/approve`, (j) => `Record #${p.txId}: ${j.status ?? "approved"}`)}>
+                          {busy === `w-approve-${p.txId}` ? "Signing…" : "Approve"}
+                        </Button>
+                        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(`w-cancel-${p.txId}`, `/warden/${p.txId}/cancel`, () => `Record #${p.txId} cancelled on-chain`)}>
+                          {busy === `w-cancel-${p.txId}` ? "Signing…" : "Cancel"}
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Requested by the agent key {short(p.requester)}

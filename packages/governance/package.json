@@ -1,0 +1,24 @@
+{
+  "name": "@autark/governance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "mint": "tsx scripts/mint-warden.ts",
+    "demo": "tsx scripts/demo-allow-reject.ts"
+  },
+  "dependencies": {
+    "@bloxchain/contracts": "2.0.0",
+    "@autark/ens": "*",
+    "@bloxchain/sdk": "2.0.2",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3"
+  }
+}

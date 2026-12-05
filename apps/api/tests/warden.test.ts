@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { dnsEncode } from "@autark/ens";
 import { governanceRoutes } from "../src/fleet/routes.js";
 import { dnsDecode, innerRevertName } from "../src/warden/account.js";
-import { FUNCTIONS, GRANTS, SET_ADDRESS, SET_TEXT, WARDEN_TEXT_KEYS, grantBitmap, verdictOf } from "../src/warden/policy.js";
+import { FUNCTIONS, GRANTS, SET_ADDRESS, SET_TEXT, WARDEN_TEXT_KEYS, grantBitmap, verdictOf } from "@autark/governance";
 
 const SIGN = [TxAction.SIGN_META_REQUEST_AND_APPROVE, TxAction.SIGN_META_APPROVE, TxAction.SIGN_META_CANCEL];
 const EXEC = [TxAction.EXECUTE_META_REQUEST_AND_APPROVE, TxAction.EXECUTE_META_APPROVE, TxAction.EXECUTE_META_CANCEL];
@@ -63,7 +63,7 @@ describe("reading the account's records", () => {
 });
 
 describe("the Warden's routes", () => {
-  it("decisions need the admin token, and a txId that is a number", async () => {
+  it("decisions need the operator, and a txId that is a number", async () => {
     const res = await governanceRoutes.request("/warden/7/cancel", { method: "POST" });
     expect(res.status).toBe(401);
     const bad = await governanceRoutes.request("/warden/seven/cancel", { method: "POST", headers: { "x-admin-token": "test-admin-token" } });
