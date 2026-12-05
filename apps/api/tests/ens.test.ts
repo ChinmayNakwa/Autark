@@ -6,7 +6,7 @@ import { db } from "../src/db.js";
 import { ensRefusal, ensRows, fleetView, setEnsReader, syncEnsFleet } from "../src/registry/ens.js";
 import { getService, upsertService } from "../src/registry/store.js";
 import { SafePayer } from "../src/x402/safePayer.js";
-import { service } from "./helpers.js";
+import { accept, challenge402, service } from "./helpers.js";
 
 const agent = (over: Partial<ResolvedAgent> & { id?: string; price?: string } = {}): ResolvedAgent => {
   const { id = "test-fx", price = "1000", ...rest } = over;
@@ -70,10 +70,28 @@ describe("ENS fleet sync", () => {
   });
 
   it("repointing the name moves the listing: new payee, price and endpoint, and it is probed again", async () => {
+    const fetchMock = vi.fn(async () => challenge402(accept({ payTo: "0.0.2002", amount: "1500" })));
+    vi.stubGlobal("fetch", fetchMock);
     fleet = [agent({ payTo: "0.0.2002", price: "1500", endpoint: "http://seller-v2.test/fx" })];
     const s = await syncEnsFleet("autark.eth");
     expect(s.updated).toEqual(["fx.autark.eth"]);
-    expect(getService("test-fx")).toMatchObject({ payTo: "0.0.2002", price: "1500", endpoint: "http://seller-v2.test/fx", verification: "unchecked" });
+    // Probed at its new endpoint during the sync, so it can be hired at once instead of staying unchecked until a restart.
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toMatch(/^http:\/\/seller-v2\.test\/fx/);
+    expect(getService("test-fx")).toMatchObject({ payTo: "0.0.2002", price: "1500", endpoint: "http://seller-v2.test/fx", verification: "verified" });
+  });
+
+  it("a moved listing whose new endpoint contradicts the name is marked a mismatch by the re-probe", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => challenge402(accept({ payTo: "0.0.666", amount: "1500" }))));
+    fleet = [agent({ payTo: "0.0.2002", price: "1500", endpoint: "http://seller-v2.test/fx" })];
+    await syncEnsFleet("autark.eth");
+    expect(getService("test-fx")?.verification).toBe("mismatch");
+  });
+
+  it("an unchanged listing is not probed", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await syncEnsFleet("autark.eth");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("a name whose records disagree does not move the listing, and its problems are kept", async () => {

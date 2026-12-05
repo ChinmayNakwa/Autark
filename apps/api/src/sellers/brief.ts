@@ -215,12 +215,17 @@ export async function travelBrief(
   const typical = expectedCogs(all, false) ?? DESK_SUB_BUDGET;
   const solvency = evaluateSolvency({ balance: held, expectedCost, typicalCost: typical, apply: true });
   if (!solvency.ok) {
-    await publishStatus({
-      agent: DESK_AGENT,
-      status: solvency.status === "active" ? "paused" : solvency.status,
-      runwayHours: solvency.runwayHours,
-      balanceUnits: held.toString(),
-    }).catch(() => {});
+    // Only the desk's own pause or insolvency is a status. One job turned down while active (no verified suppliers,
+    // thin margin) is not: published as "paused" it reached ENS, every payer then refused the name, and with no job
+    // completing the desk never published "active" again.
+    if (solvency.status !== "active") {
+      await publishStatus({
+        agent: DESK_AGENT,
+        status: solvency.status,
+        runwayHours: solvency.runwayHours,
+        balanceUnits: held.toString(),
+      }).catch(() => {});
+    }
     throw new ServiceError(solvency.reason ?? "desk refused the job", solvency.status === "paused" || solvency.status === "insolvent" ? 402 : 503);
   }
 

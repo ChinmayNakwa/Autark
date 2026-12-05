@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { DESK_ENS_SUPPLIERS, expectedCogs, suppliers } from "../src/sellers/brief.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listDeskEvents } from "../src/desk/hcs.js";
+import { getDeskState, setDeskState } from "../src/desk/solvency.js";
+import { DESK_ENS_SUPPLIERS, expectedCogs, suppliers, travelBrief } from "../src/sellers/brief.js";
 import type { ServiceWithReputation } from "../src/registry/store.js";
 import { cityInput, cityOutput } from "../src/sellers/city.js";
 import { fxInput, fxOutput, summariseInput, summariseOutput } from "../src/sellers/schemas.js";
@@ -78,5 +80,36 @@ describe("desk ENS hire preference", () => {
     ];
     expect(expectedCogs(all, false)).toBe(3000n);
     expect(expectedCogs(all, true)).toBe(13000n);
+  });
+});
+
+describe("desk refusals and its published status", () => {
+  const deps = (held: bigint) => ({
+    pay: (async () => {
+      throw new Error("must not pay");
+    }) as never,
+    address: "0.0.1",
+    balance: async () => held,
+    services: () => [] as ServiceWithReputation[],
+  });
+  const statusEvents = () => listDeskEvents(500).filter((e) => e.kind === "status").length;
+
+  beforeEach(() => setDeskState({ status: "active", priceBps: 100, note: "test reset" }));
+  afterEach(() => setDeskState({ status: "active", priceBps: 100, note: "test reset" }));
+
+  it("an active desk turning down one job (no verified suppliers) publishes no status, so its ENS name stays active", async () => {
+    const before = statusEvents();
+    await expect(travelBrief({ city: "Tokyo", amount: 100, from: "GBP" }, deps(1_000_000_000n))).rejects.toThrow(/no verified suppliers/);
+    expect(statusEvents()).toBe(before);
+    expect(getDeskState().status).toBe("active");
+  });
+
+  it("a paused desk still publishes its pause", async () => {
+    setDeskState({ status: "paused", note: "operator" });
+    const before = statusEvents();
+    await expect(travelBrief({ city: "Tokyo", amount: 100, from: "GBP" }, deps(1_000_000_000n))).rejects.toThrow(/desk is paused/);
+    const [last] = listDeskEvents(1);
+    expect(statusEvents()).toBe(before + 1);
+    expect((last!.payload as { status?: string }).status).toBe("paused");
   });
 });

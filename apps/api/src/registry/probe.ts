@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import { sampleFromSchema } from "../buyer/catalogue.js";
 import { buildRequest, checkAgainstListing } from "../x402/safePayer.js";
 export { endpointBlockedReason, isPrivateAddress } from "../x402/endpointGuard.js";
+import { localEndpoint } from "../x402/endpointGuard.js";
 import { validate } from "../x402/schema.js";
 import { listServices, setVerification, SEED_OWNER, type Service, type Verification } from "./store.js";
 
@@ -19,7 +20,7 @@ export interface ProbeResult {
 export async function probeListing(service: Service, opts: { timeoutMs?: number; endpoint?: string } = {}): Promise<ProbeResult> {
   const input = sampleFromSchema(service.inputSchema) as Record<string, unknown>;
   const sampleCheck = validate(service.inputSchema, input);
-  const { url, init } = buildRequest({ endpoint: opts.endpoint ?? service.endpoint, method: service.method }, input);
+  const { url, init } = buildRequest({ endpoint: opts.endpoint ?? localEndpoint(service.endpoint), method: service.method }, input);
   let res: Response;
   try {
     res = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000) });
@@ -57,10 +58,9 @@ export async function verifyService(service: Service, opts?: Parameters<typeof p
 
 /** Probes the built-in sellers over loopback once the server is listening (their listed URLs may be a tunnel). */
 export async function verifyBuiltIns(): Promise<void> {
-  const local = `http://127.0.0.1:${config.port}`;
   await Promise.all(
     listServices()
       .filter((s) => s.owner === SEED_OWNER)
-      .map((s) => verifyService(s, { endpoint: s.endpoint.replace(config.publicBaseUrl, local), timeoutMs: 20_000 })),
+      .map((s) => verifyService(s, { endpoint: localEndpoint(s.endpoint), timeoutMs: 20_000 })),
   );
 }

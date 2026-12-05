@@ -44,4 +44,4 @@ if (pending.status === "pending") show("2b. approved by a human", await post(`/r
 
 show("3. circuit-breaker drill", await post("/registry/cfo/drill", { kind: "sauce_pool_skew" }));
 
-show("4. desk top-up", await post("/registry/cfo/propose", { action: "top_up", agent: "brief.autark.eth", amount_hbar: 0.5, reason: "drill: top up the desk" }));
+show("4. desk top-up", await post("/registry/cfo/propose", { action: "top_up", agent: "desk.autark.eth", amount_hbar: 0.5, reason: "drill: top up the desk" }));

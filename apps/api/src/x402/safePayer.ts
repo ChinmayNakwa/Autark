@@ -9,6 +9,7 @@ import {
 } from "@autark/rail-hedera";
 import type { SpendCap } from "@autark/core";
 import { ASSET, ASSET_DECIMALS, EXPLORER_TX, NETWORK, config } from "../config.js";
+import { localEndpoint, ownSellersPrefix } from "./endpointGuard.js";
 import { ensRefusal } from "../registry/ens.js";
 import { addLedger, type Service } from "../registry/store.js";
 import { spendCap as sharedCap } from "./spendCap.js";
@@ -64,6 +65,7 @@ export class SafePayer {
       decimals: ASSET_DECIMALS,
       cap,
       allowPrivateEndpoints: config.allowPrivateEndpoints,
+      trustedPrefixes: [ownSellersPrefix()],
       explorerBase: EXPLORER_TX,
       mirrorUrl: config.hedera.mirrorUrl,
       onLedger: (row) => {
@@ -132,7 +134,8 @@ export class SafePayer {
     const paid: PaidService = {
       id: service.id,
       name: service.name,
-      endpoint: service.endpoint,
+      // Our own sellers over loopback: their listing may name the public tunnel, which can be down.
+      endpoint: localEndpoint(service.endpoint),
       method: service.method,
       price: service.price,
       payTo: service.payTo,

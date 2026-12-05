@@ -48,6 +48,11 @@ export interface SafePayerOptions {
   maxAmountPerPayment?: string;
   onLedger?: OnLedger;
   allowPrivateEndpoints?: boolean;
+  /**
+   * URL prefixes allowed even when private endpoints are not (the payer's own server, e.g. http://127.0.0.1:4021/sellers/).
+   * Compared against the normalised URL, so `..` segments cannot step outside a prefix.
+   */
+  trustedPrefixes?: string[];
   explorerBase?: string;
   /** Mirror node REST base, to learn whether a signed payment landed after all. */
   mirrorUrl?: string;
@@ -97,6 +102,7 @@ export class SafePayer {
   private readonly onLedger?: OnLedger;
   private readonly allowPrivate: boolean;
   private readonly explorerBase: string;
+  private readonly trustedPrefixes: string[];
   private readonly mirrorUrl: string;
   private ledgerSeq = 0;
 
@@ -108,6 +114,7 @@ export class SafePayer {
     this.cap = opts.cap ?? new SpendCap(0n, 0);
     this.onLedger = opts.onLedger;
     this.allowPrivate = opts.allowPrivateEndpoints ?? process.env.ALLOW_PRIVATE_ENDPOINTS === "true";
+    this.trustedPrefixes = opts.trustedPrefixes ?? [];
     this.explorerBase =
       opts.explorerBase ??
       (this.network === "hedera:mainnet" ? "https://hashscan.io/mainnet/transaction/" : "https://hashscan.io/testnet/transaction/");
@@ -221,7 +228,14 @@ export class SafePayer {
       return finish({ status: "refused", paid: 0n, reason: `bad endpoint: ${(err as Error)?.message ?? err}` });
     }
 
-    const blocked = await endpointBlockedReason(url, this.allowPrivate);
+    const trusted = this.trustedPrefixes.some((p) => {
+      try {
+        return new URL(url).href.startsWith(p);
+      } catch {
+        return false;
+      }
+    });
+    const blocked = await endpointBlockedReason(url, this.allowPrivate || trusted);
     if (blocked) return finish({ status: "refused", paid: 0n, reason: `endpoint guard: ${blocked}` });
 
     phase("requesting");

@@ -38,13 +38,25 @@ export const config = {
   get publicBaseUrl() {
     return env("PUBLIC_BASE_URL") || `http://localhost:${this.port}`;
   },
-  // May listings point at private/loopback addresses? "auto" = only while this registry itself runs on localhost.
+  /**
+   * The public origin the fleet's ENS records point at (a tunnel or a deploy); empty = the fleet is only local.
+   * PUBLIC_BASE_URL can stay local: calls to our own sellers go over loopback either way (localEndpoint).
+   */
+  get ensEndpointBase() {
+    return env("ENS_ENDPOINT_BASE").replace(/\/$/, "");
+  },
+  // May listings point at private/loopback addresses? "auto" = only while nothing public points at this server: once
+  // PUBLIC_BASE_URL or ENS_ENDPOINT_BASE is a public URL, strangers can register listings, and a private endpoint
+  // would make this server fetch addresses on its own machine or network for them. Our own sellers stay allowed.
   get allowPrivateEndpoints() {
     const v = env("ALLOW_PRIVATE_ENDPOINTS", "auto").toLowerCase();
     if (v === "true") return true;
     if (v === "false") return false;
-    const host = new URL(this.publicBaseUrl).hostname;
-    return host === "localhost" || host.startsWith("127.") || host === "[::1]";
+    const local = (u: string) => {
+      const host = new URL(u).hostname;
+      return host === "localhost" || host.startsWith("127.") || host === "[::1]";
+    };
+    return local(this.publicBaseUrl) && (!this.ensEndpointBase || local(this.ensEndpointBase));
   },
   // The UI's own addresses: a wallet sign-in message naming any other site is refused, so a phishing page cannot reuse one.
   get siteOrigins() {

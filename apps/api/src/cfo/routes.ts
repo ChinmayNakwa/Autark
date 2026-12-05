@@ -132,7 +132,7 @@ cfoRoutes.post("/drill", async (c) => {
 
 /**
  * A person proposes a move (admin); it goes through the same guardrails as the CFO's own.
- * { "action": "stake" | "unstake" | "top_up" | "sweep", "amount_hbar": 3 | "all", "agent"?: "brief.autark.eth", "reason"?: "..." }
+ * { "action": "stake" | "unstake" | "top_up" | "sweep", "amount_hbar": 3 | "all", "agent"?: "desk.autark.eth", "reason"?: "..." }
  */
 cfoRoutes.post("/propose", async (c) => {
   const denied = admin(c);

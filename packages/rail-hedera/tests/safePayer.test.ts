@@ -153,3 +153,22 @@ describe("SafePayer: the run budget after a signed payment", () => {
     expect(budget.spent).toBe(PRICE);
   });
 });
+
+describe("SafePayer: trusted prefixes", () => {
+  const local = (endpoint: string) => ({ ...service, endpoint });
+  const strict = (trustedPrefixes?: string[]) =>
+    new SafePayer({ accountId: BUYER, privateKey: PrivateKey.generateECDSA().toStringRaw(), mirrorUrl: MIRROR, allowPrivateEndpoints: false, trustedPrefixes });
+
+  it("a private endpoint is refused unless it starts with a trusted prefix", async () => {
+    const r = await strict().call(local("http://127.0.0.1:4021/sellers/fx"), {}, { budget: new BudgetLedger(5000n) });
+    expect(r.status).toBe("refused");
+    expect(r.reason).toMatch(/endpoint guard/);
+    const ok = await strict(["http://127.0.0.1:4021/sellers/"]).call(local("http://127.0.0.1:4021/sellers/fx"), {}, { budget: new BudgetLedger(5000n) });
+    expect(ok.status).not.toBe("refused");
+  });
+
+  it("dot segments cannot step outside a trusted prefix", async () => {
+    const r = await strict(["http://127.0.0.1:4021/sellers/"]).call(local("http://127.0.0.1:4021/sellers/../registry/x"), {}, { budget: new BudgetLedger(5000n) });
+    expect(r.status).toBe("refused");
+  });
+});

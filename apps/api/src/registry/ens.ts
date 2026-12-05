@@ -102,6 +102,7 @@ export async function syncEnsFleet(parent = config.ens.parent): Promise<SyncSumm
   const summary: SyncSummary = { names: fleet.length, updated: [], problems: [] };
   const now = new Date().toISOString();
   const seen = new Set<string>();
+  const updatedIds: string[] = [];
   for (const a of fleet) {
     const id = a.context?.id;
     if (a.problems.length) summary.problems.push({ name: a.name, problems: a.problems });
@@ -128,11 +129,24 @@ export async function syncEnsFleet(parent = config.ens.parent): Promise<SyncSumm
         id,
       );
       summary.updated.push(a.name);
+      updatedIds.push(id);
     }
   }
   // Names that left the fleet: their listings no longer follow ENS.
   for (const row of ensRows()) if (!seen.has(row.service_id)) db.prepare("DELETE FROM ens_names WHERE service_id = ?").run(row.service_id);
   cache.clear();
+  // Probe the moved listings now: built-ins are otherwise probed only at startup, so a listing moved later would stay
+  // unchecked (and unhireable by the desk) until a restart. Our own sellers are probed over loopback. Imported here
+  // because probe -> safePayer -> ens would otherwise be a cycle.
+  if (updatedIds.length) {
+    const { verifyService } = await import("./probe.js");
+    await Promise.all(
+      updatedIds.map((id) => {
+        const s = getService(id);
+        return s ? verifyService(s, { timeoutMs: 20_000 }) : undefined;
+      }),
+    );
+  }
   return summary;
 }
 

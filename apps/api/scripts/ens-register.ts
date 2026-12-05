@@ -19,6 +19,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   ALL_RESOLVER_ROLES,
   type AgentContext,
+  type AgentStatus,
   type OwnedAccountRecords,
   SEPOLIA_ENS,
   TEXT,
@@ -27,6 +28,7 @@ import {
   agentRegistryId,
   identityRegistryAbi,
   ERC8004_IDENTITY_REGISTRY,
+  dnsEncode,
   parseContext,
   registrationFile,
   registrationUri,
@@ -84,6 +86,14 @@ const FLEET: Record<string, string> = {
   sentiment: "sentiment",
   "shelf-scraper": "scraper",
   "hindi-summary": "hindi",
+  "travel-brief": "desk",
+};
+
+/**
+ * Labels a seller held before. Its ERC-8004 entry moves with it (the payee still owns it), and the old name is marked
+ * `agent-status: replaced-by:<new name>` so anyone holding the old name finds the new one.
+ */
+const FORMER: Record<string, string> = {
   "travel-brief": "brief",
 };
 
@@ -297,9 +307,10 @@ for (const [id, sub] of Object.entries(FLEET)) {
   const others = await Promise.all((keys.others ?? []).map((o) => accountFor(process.env[o.id] ?? "", o.key)));
 
   // ERC-8004 (Hedera testnet) + ENSIP-25: reuse the entry the name already claims if the payee still owns it.
-  const current = parseContext((await readText(pub, name, TEXT.context)) ?? "");
   const registry = agentRegistryId(HEDERA_CHAIN);
-  let agentId = current?.registrations?.find((r) => r.agentRegistry === registry)?.agentId;
+  const claimedBy = async (n: string) =>
+    parseContext((await readText(pub, n, TEXT.context)) ?? "")?.registrations?.find((r) => r.agentRegistry === registry)?.agentId;
+  let agentId = (await claimedBy(name)) ?? (FORMER[id] ? await claimedBy(`${FORMER[id]}.${parent}`) : undefined);
   if (agentId) {
     const owner = await hedera
       .readContract({ address: ERC8004_IDENTITY_REGISTRY, abi: identityRegistryAbi, functionName: "ownerOf", args: [BigInt(agentId)] })
@@ -352,7 +363,12 @@ for (const [id, sub] of Object.entries(FLEET)) {
     owned.proofs.push({ account: a.address, proof });
   }
 
-  const records = agentRecords({ ...ctx, endpoint, owned });
+  // agent-status belongs to the status watcher (and to people, for replaced-by): keep what the name says now. A new
+  // name starts from its former name's status, so a paused agent does not come back as active under its new name.
+  const formerStatus = FORMER[id] ? await readText(pub, `${FORMER[id]}.${parent}`, TEXT.status) : null;
+  const status = ((await readText(pub, name, TEXT.status)) ??
+    (formerStatus && !formerStatus.startsWith("replaced-by:") ? formerStatus : "active")) as AgentStatus;
+  const records = agentRecords({ ...ctx, endpoint, owned, status });
   const calls = await changedCalls(name, recordCalls(name, records), records);
   labels.push(sub);
   if (!calls.length) {
@@ -361,6 +377,15 @@ for (const [id, sub] of Object.entries(FLEET)) {
   }
   console.log(`${name}: writing ${calls.length} record(s) -> ${terms.payTo}, ERC-8004 #${agentId}, ${owned.proofs.length} owned account(s)`);
   await send(`records of ${name}`, { address: resolver, abi: permissionedResolverAbi, functionName: "multicall", args: [calls], chain: sepolia, account });
+}
+
+// Former names point at the new one. The status watcher never overwrites replaced-by.
+for (const [id, old] of Object.entries(FORMER)) {
+  if (!labels.includes(FLEET[id])) continue;
+  const oldName = `${old}.${parent}`;
+  const want = `replaced-by:${FLEET[id]}.${parent}`;
+  if ((await readText(pub, oldName, TEXT.status)) === want) console.log(`${oldName}: already ${want}`);
+  else await send(`${oldName} -> ${want}`, { address: resolver, abi: permissionedResolverAbi, functionName: "setText", args: [dnsEncode(oldName), TEXT.status, want], chain: sepolia, account });
 }
 
 const parentRecords = {

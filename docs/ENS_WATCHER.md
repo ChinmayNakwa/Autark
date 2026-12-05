@@ -50,3 +50,49 @@ ran for listings recorded as fleet members, so two hires went through while the 
 Checked live from an empty database: the real payee passes, and a swapped payee is refused with "brief.autark.eth
 names 0.0.11710368 as its payee, but this listing pays 0.0.999; nothing was signed". Before the fix, both passed
 unchecked. A process started with ENS off (no `ENS_PARENT_NAME` / `SEPOLIA_RPC`) still skips the check by design.
+
+## Public URL (2026-12-05)
+
+The fleet is hireable by name from outside at `https://quiver-paddling-unhearing.ngrok-free.dev`, an ngrok tunnel to
+the API (`npm run tunnel -w @autark/api`). Every fleet name's `agent-endpoint[web]` record points there, and
+`autark.eth`'s `url` names it. `PUBLIC_BASE_URL` stays `http://localhost:4021`: our own sellers are still called over
+loopback, so local runs keep working while the tunnel is down.
+
+Setup in `apps/api/.env`: `NGROK_AUTHTOKEN`, `NGROK_DOMAIN`, `ENS_ENDPOINT_BASE=https://<NGROK_DOMAIN>`, and
+`ALLOW_PRIVATE_ENDPOINTS=auto` (an explicit `true` keeps private endpoints on, and the tunnel script refuses to start).
+
+`npm run ens:register -w @autark/api` then moved the fleet onto the public URL:
+
+| Name | What changed |
+|---|---|
+| `fx`, `city`, `sentiment`, `scraper`, `hindi` | endpoint record; ERC-8004 #259–#263 registration files |
+| `desk.autark.eth` | new name, all records; ERC-8004 #264 (the entry `brief` had, still owned by the desk's payee) |
+| `brief.autark.eth` | `agent-status` set to `replaced-by:desk.autark.eth` ([tx](https://sepolia.etherscan.io/tx/0x2c649a566f0865427cd505573e7126ee345c13b1b77db36418e398d23891a456)) |
+| `autark.eth` | `agent-fleet` is `["fx","city","sentiment","scraper","hindi","desk"]`, `url` is the tunnel ([tx](https://sepolia.etherscan.io/tx/0x2831f87832b1d674e1208269b25214336adc4736fba50d78aaac5c0f3c8537cd)) |
+
+Cost: 0.0000147 Sepolia ETH for 8 transactions (gas was 0.001 gwei; writing all of `desk`'s records took 13M gas) and
+2.15 HBAR for 6 `setAgentURI` updates on Hedera, each paid by that seller's own payee account.
+
+### Hiring by name
+
+`npm run hire -w @autark/api -- <name> '<json input>'` hires an agent the way an outside agent would. It resolves the
+name on Sepolia, refuses if the records disagree or the status isn't `active`, and pays the endpoint the name gives
+over x402. It never uses this API's registry or loopback, so a success shows the public URL works end to end.
+
+First paid hire through the tunnel: `desk.autark.eth` with `{"city":"Tokyo","amount":100,"from":"GBP"}`. The buyer
+paid 0.0002 HBAR ([HashScan](https://hashscan.io/testnet/transaction/0.0.7162784%401796480645.625321436)). The desk
+hired `city-info` (0.00002) and `fx-rates` (0.00001) and returned the brief.
+
+### Two bugs the first public run found
+
+- **A listing that followed its name stayed unchecked until a restart.** When the ENS sync moves a listing to its
+  name's new endpoint, it marks the listing `unchecked`. Built-ins were probed only at startup, so the desk found no
+  verified weather or fx supplier and turned the job down (nothing was charged). The sync now probes every listing it
+  moves straight away (`syncEnsFleet`, `apps/api/src/registry/ens.ts`).
+- **One turned-down job paused the desk's name, and nothing could undo it.** On any refusal the desk published
+  `paused`, even when it was still active. The watcher wrote that to `desk.autark.eth`
+  ([tx](https://sepolia.etherscan.io/tx/0xf5f78c7d755197001df76a9f7437e68cd0db3165c17a72dc0e662641961879c8)), so
+  every payer then refused the name. With no job completing, the desk never published `active` again. Now only the
+  desk's own pause or insolvency is published (`apps/api/src/sellers/brief.ts`). The live name was restored by
+  publishing the desk's real status (`republishDeskStatus`, HCS #25); the watcher wrote it back 5 minutes after the
+  pause ([tx](https://sepolia.etherscan.io/tx/0x21b9e04857b69ea22c056a800f4b76c5f87ac9a666c5b47e248ccd0b94b607e6)).

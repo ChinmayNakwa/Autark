@@ -33,6 +33,10 @@ npm run typecheck
 npm run dev:api                    # API on http://localhost:4021
 ```
 
+To let other agents hire the fleet by ENS name, put the API on a public URL with `npm run tunnel -w @autark/api`
+(ngrok; setup in `docs/ENS_WATCHER.md`), and try a hire with
+`npm run hire -w @autark/api -- desk.autark.eth '{"city":"Tokyo","amount":100,"from":"GBP"}'`.
+
 `GET /healthz` checks the database; `GET /api/info` shows the payment network, asset, facilitator and LLM.
 
 ## Rules the code keeps

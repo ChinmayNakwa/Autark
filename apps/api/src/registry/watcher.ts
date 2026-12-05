@@ -4,6 +4,7 @@ import { createPublicClient, createWalletClient, type Hex, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { readLedger } from "../cfo/ledger.js";
+import { asDesk, isDeskName } from "../desk/hcs.js";
 import { config } from "../config.js";
 import { db } from "../db.js";
 import { log } from "../log.js";
@@ -206,9 +207,12 @@ export async function watchOnce(nowMs = Date.now()): Promise<WatchRun> {
   running = true;
   try {
     const ledger = await readLedger({ sinceMs: nowMs - 30 * 24 * 3_600_000, maxPages: 5 });
-    const claims = latestClaims(ledger.events, nowMs);
     if (!fleetSnapshot()) await syncEnsFleet();
     const fleet = (fleetSnapshot()?.agents ?? []).map((a) => ({ name: a.name, status: a.status }));
+    // The desk publishes under its current name, but until ens:register moves it the fleet still lists a former one
+    // (and the other way round): its statuses under any of its names go to whichever one the fleet lists now.
+    const deskName = fleet.find((m) => isDeskName(m.name))?.name;
+    const claims = latestClaims(asDesk(ledger.events, deskName), nowMs);
     const plan = planWrites(claims, fleet, lastWriteOf, nowMs, MIN_GAP_MS);
     const run: WatchRun = {
       at: new Date(nowMs).toISOString(),

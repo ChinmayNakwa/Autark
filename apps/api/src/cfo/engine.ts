@@ -3,7 +3,7 @@ import { deskBooks } from "../desk/books.js";
 import { Mutex } from "async-mutex";
 import { EXPLORER_TX, config } from "../config.js";
 import { usdcBalance } from "../agents/wallet.js";
-import { DESK_AGENT, publishLedger, publishStatus } from "../desk/hcs.js";
+import { asDesk, DESK_AGENT, isDeskName, publishLedger, publishStatus } from "../desk/hcs.js";
 import { refreshAfterJob } from "../desk/solvency.js";
 import { parsePrivateKey, transferFrom } from "../hedera/operator.js";
 import { log } from "../log.js";
@@ -184,7 +184,9 @@ export async function gather(opts: { drill?: DrillKind | null; buy?: boolean } =
     if (market.xsauceRatio !== null && (last.ratio === null || market.xsauceRatio > last.ratio)) setState("xsauce_ratio_high", String(market.xsauceRatio));
     if (market.hbarPerSauce.v2 !== null) setState("sauce_v2_last", String(market.hbarPerSauce.v2));
   }
-  const agents = members.map((m, i) => forecastAgent({ agent: m.agent, accountId: m.accountId, balance: balances[i], events: ledger.events, nowMs: now }));
+  // The desk's books under its former names are still its books.
+  const events = asDesk(ledger.events);
+  const agents = members.map((m, i) => forecastAgent({ agent: m.agent, accountId: m.accountId, balance: balances[i], events, nowMs: now }));
   return {
     market,
     positions,
@@ -278,8 +280,14 @@ export async function republishDeskStatus() {
   return publishStatus({ agent: DESK_AGENT, status: books.status as AgentStatus, runwayHours: books.runwayHours, balanceUnits: books.balanceUnits });
 }
 
+/** A stored action, with a desk move proposed under one of its former names pointed at its current one. */
+function storedAction(json: unknown): Action {
+  const a = actionFromJson(json);
+  return (a.kind === "top_up" || a.kind === "sweep") && isDeskName(a.agent) ? { ...a, agent: DESK_AGENT } : a;
+}
+
 async function run(d: DecisionRow, p: Policy): Promise<DecisionRow> {
-  const action = actionFromJson(d.action);
+  const action = storedAction(d.action);
   updateDecision(d.id, { status: "running" });
   const steps: TxStep[] = [];
   try {
@@ -398,7 +406,7 @@ export async function approve(id: number, by: string): Promise<DecisionRow> {
       throw new CfoError(`decision ${id} waited more than ${PENDING_TTL_MS / 60_000} min and expired; ask the CFO again`, 409);
     }
     const pic = await gather({ buy: true });
-    const verdict = checkAction(actionFromJson(d.action), {
+    const verdict = checkAction(storedAction(d.action), {
       book: pic.book,
       policy: pic.policy,
       xsauce: pic.xsauce,

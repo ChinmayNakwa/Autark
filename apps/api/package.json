@@ -14,7 +14,9 @@
     "mcp:demo": "tsx scripts/mcp-demo.ts",
     "dev:seller": "tsx scripts/dev/sell-test-seller.ts",
     "ens:key": "tsx scripts/ens-key.ts",
-    "ens:register": "tsx scripts/ens-register.ts"
+    "ens:register": "tsx scripts/ens-register.ts",
+    "tunnel": "tsx scripts/tunnel.ts",
+    "hire": "tsx scripts/hire-by-name.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.96",

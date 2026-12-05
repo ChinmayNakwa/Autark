@@ -112,7 +112,22 @@ export class DeskLedgerSink implements LedgerSink {
 let sink: DeskLedgerSink | null = null;
 export const deskSink = (): DeskLedgerSink => (sink ??= new DeskLedgerSink());
 
-export const DESK_AGENT = "brief.autark.eth";
+/** The desk's ENS name, and the agent field on every event it publishes. */
+export const DESK_AGENT = "desk.autark.eth";
+/** Names the desk published under before: its books under those names are still its own. */
+export const DESK_FORMER_NAMES: readonly string[] = ["brief.autark.eth"];
+const DESK_NAMES = new Set([DESK_AGENT, ...DESK_FORMER_NAMES]);
+
+/** Is this one of the desk's names, current or former? */
+export const isDeskName = (agent: string) => DESK_NAMES.has(agent);
+
+/**
+ * The desk's events under any of its names, relabelled as `name` (by default its current one): its books and its
+ * statuses stay its own across a rename.
+ */
+export function asDesk<E extends { agent: string }>(events: E[], name: string = DESK_AGENT): E[] {
+  return events.map((e) => (isDeskName(e.agent) && e.agent !== name ? { ...e, agent: name } : e));
+}
 
 export async function publishLedger(partial: Omit<LedgerEvent, "v" | "ts" | "asset"> & { asset?: string; ts?: string }) {
   const event = ledgerEvent({ ...partial, asset: partial.asset ?? ASSET });
