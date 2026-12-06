@@ -196,6 +196,9 @@ export function listByOwner(wallet: string): Service[] {
   return db.prepare(`${SELECT_SERVICES} WHERE services.owner = ? ORDER BY services.created_at DESC, services.id`).all(walletOwner(wallet)).map(rowToService);
 }
 
+/** The marketplace's own built-in listings. */
+export const listBuiltIn = (): Service[] => db.prepare(`${SELECT_SERVICES} WHERE services.owner = ? ORDER BY services.id`).all(SEED_OWNER).map(rowToService);
+
 /** Removes a listing only if this wallet owns it. */
 export function deleteOwnedService(id: string, wallet: string): "deleted" | "not_found" | "not_yours" {
   const existing = getService(id);

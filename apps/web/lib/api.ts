@@ -188,3 +188,6 @@ export const sellDca = (token: string) => send<import("./types").DcaDecision>("P
 /** Approving applies the change at once; it moves no money. */
 export const decideProposal = (id: number, decision: "approve" | "reject") => send<{ ok: true }>("POST", `/registry/mine/firm/proposals/${id}/${decision}`);
 export const setListingPaused = (id: string, paused: boolean) => send<{ ok: true }>("POST", `/registry/mine/firm/listings/${encodeURIComponent(id)}/${paused ? "pause" : "resume"}`);
+
+export const saveFirmProfile = (body: { slug: string; name: string; isPublic: boolean }) =>
+  send<{ profile: import("./types").FirmProfile }>("PUT", "/registry/mine/profile", body);

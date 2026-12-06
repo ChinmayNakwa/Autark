@@ -5,7 +5,7 @@ import { db } from "../db.js";
 import { listHostedFor } from "../hosted/agents.js";
 import { isMcpService } from "../mcpseller/servers.js";
 import { dcaSpentSince } from "../dca/store.js";
-import { listByOwner, spentSince } from "../registry/store.js";
+import { listByOwner, type Service, spentSince } from "../registry/store.js";
 import { DAY_MS, getLimits } from "../x402/userCap.js";
 
 /**
@@ -76,8 +76,10 @@ function ownWallets(user: string): string[] {
   return [user, row?.agent_address, row?.agent_account_id].filter((a): a is string => Boolean(a)).map((a) => a.toLowerCase());
 }
 
-export function firmListings(user: string, sinceIso: string): FirmListing[] {
-  const own = ownWallets(user);
+export const firmListings = (user: string, sinceIso: string): FirmListing[] => listingsOf(listByOwner(user), ownWallets(user), listHostedFor(user), sinceIso);
+
+/** The figures of any set of listings. `own` are wallets whose purchases are not income (none for built-in ones). */
+export function listingsOf(services: Service[], own: string[], hosted: Record<string, unknown>, sinceIso: string): FirmListing[] {
   const notOwn = (column: string) => `lower(COALESCE(${column}, '')) NOT IN (${own.map(() => "?").join(",")})`;
   const sold = db
     .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(CAST(amount AS INTEGER)), 0) AS total FROM sales WHERE seller = ? AND status = 'paid' AND ts >= ? AND ${notOwn("payer")}`)
@@ -88,8 +90,7 @@ export function firmListings(user: string, sinceIso: string): FirmListing[] {
     )
     .safeIntegers();
   const chainCost = db.prepare("SELECT COALESCE(SUM(CAST(cost_units AS INTEGER)), 0) AS total FROM chain_runs WHERE service_id = ? AND ts >= ?").safeIntegers();
-  const hosted = listHostedFor(user);
-  return listByOwner(user).map((s) => {
+  return services.map((s) => {
     const kind = isChainService(s.id) ? "chain" : isMcpService(s.id) ? "mcp" : hosted[s.id] ? "agent" : "external";
     const here = kind !== "external";
     const got = (here ? sold : bought).get(s.id, sinceIso, ...own) as Total;

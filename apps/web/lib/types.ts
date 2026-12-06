@@ -880,3 +880,19 @@ export interface DcaView {
   ceiling: { minBuyHbar: number; maxBuyHbar: number };
   decisions: DcaDecision[];
 }
+
+/** A firm's public page: only what a buyer needs. */
+export interface PublicFirm {
+  slug: string;
+  name: string;
+  since: string;
+  windowDays: number;
+  totals: { agents: number; sales: number; earned: string };
+  agents: { id: string; name: string; kind: "chain" | "agent" | "mcp" | "external"; price: string; verification: string; sales: number }[];
+}
+
+export interface FirmProfile {
+  slug: string;
+  name: string;
+  isPublic: boolean;
+}

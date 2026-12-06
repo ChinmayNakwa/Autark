@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { NAV_ITEMS } from "@/lib/nav";
+import { NAV_SECTIONS } from "@/lib/nav";
 import { useRail } from "@/lib/use-rail";
 import { LogoLockup } from "./logo";
+
+// My firm's tabs are one link down here: "Overview" or "Money" alone would say nothing.
+const LINKS = NAV_SECTIONS.flatMap((s) => (s.items[0].href === "/firm" ? [{ href: "/firm", label: s.label }] : s.items));
 
 export function SiteFooter() {
   const rail = useRail();
@@ -18,7 +21,7 @@ export function SiteFooter() {
           </p>
         </div>
         <nav className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-          {NAV_ITEMS.map((item) => (
+          {LINKS.map((item) => (
             <Link key={item.href} href={item.href} className="transition-colors hover:text-foreground">
               {item.label}
             </Link>

@@ -66,7 +66,7 @@ export function MobileMenu() {
                       </motion.div>
                     ) : null,
                     ...section.items.map((item) => {
-                      const active = isActive(pathname, item.href);
+                      const active = isActive(pathname, item.href, item.exact);
                       return (
                         <motion.div key={item.href} variants={fadeUp}>
                           <Link

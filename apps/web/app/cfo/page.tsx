@@ -71,7 +71,7 @@ export default function CfoPage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-10">
       <PageIntro
-        eyebrow="autark's fleet · live · not your data · smartest defi agent"
+        eyebrow="autark's fleet · live · smartest defi agent"
         title="CFO"
         description="The fleet's treasury agent. It reads every agent's books from HCS, buys its market data over x402, and keeps each agent funded. Idle money goes into SaucerSwap's xSAUCE only when the yield beats the fees, and a circuit breaker pulls it out when the prices stop making sense. An LLM proposes each move; code enforces the limits, big moves wait for a person, and every decision is published on HCS."
       />

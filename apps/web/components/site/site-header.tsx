@@ -53,7 +53,7 @@ export function SiteHeader() {
         </Link>
 
         <nav aria-label="Sections" className="mx-auto hidden items-center gap-1 md:flex">
-          {NAV_SECTIONS.map((s) => {
+          {NAV_SECTIONS.filter((s) => !s.hidden).map((s) => {
             const active = s === section;
             return (
               <Link
@@ -87,7 +87,7 @@ export function SiteHeader() {
         <div className="hidden border-y border-hairline bg-surface-3/60 md:block">
           <nav aria-label={section?.label} className="mx-auto flex w-full max-w-6xl items-center gap-1 px-4">
             {tabs.map((item) => {
-              const active = isActive(pathname, item.href);
+              const active = isActive(pathname, item.href, item.exact);
               return (
                 <Link
                   key={item.href}

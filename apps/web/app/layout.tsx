@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { JetBrains_Mono, Onest } from "next/font/google";
 import "./globals.css";
 import { MotionProvider } from "@/components/motion-provider";
@@ -43,7 +44,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 Skip to content
               </a>
               <div className="flex min-h-dvh flex-col">
-                <SiteHeader />
+                {/* usePathname() is only known at request time, so the header streams in behind a same-height placeholder. */}
+                <Suspense fallback={<div className="h-16" aria-hidden />}>
+                  <SiteHeader />
+                </Suspense>
                 <main id="main" tabIndex={-1} className="flex-1 outline-none">
                   {children}
                 </main>
