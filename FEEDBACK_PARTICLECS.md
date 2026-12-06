@@ -1,6 +1,6 @@
 # ParticleCS / Bloxchain prize coverage + submit notes
 
-Autark · [ChinmayNakwa/AI4LIFE](https://github.com/ChinmayNakwa/AI4LIFE) · prize: **Best Governed Agentic App with Bloxchain Protocol** ($1,750).
+Autark · [ChinmayNakwa/Autark](https://github.com/ChinmayNakwa/Autark) · prize: **Best Governed Agentic App with Bloxchain Protocol** ($1,750).
 
 Detailed architecture + explorer links: [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md).  
 Builder feedback for the form (root file required by the prize): [`FEEDBACK.md`](FEEDBACK.md).
@@ -12,9 +12,9 @@ Builder feedback for the form (root file required by the prize): [`FEEDBACK.md`]
 | Requirement | Status | Evidence |
 |---|---|---|
 | Latest public `@bloxchain/contracts` + `@bloxchain/sdk` + **official deployment addresses** | **Met** | `@bloxchain/contracts` **2.0.0**, `@bloxchain/sdk` **2.0.2**; `official-deployed-addresses.json` via package |
-| Deploy on supported network with ≥1 governed **Account** | **Met (two)** | Sepolia BasicAccounts — Treasury [`0xF68CFa32…9D86`](https://sepolia.etherscan.io/address/0xF68CFa32241Fe4582151f842bF97B7D067f29D86) · Fleet ENS [`0x50b6C878…3576`](https://sepolia.etherscan.io/address/0x50b6C87848697056736b38712C84C3fFc1df3576) |
+| Deploy on supported network with ≥1 governed **Account** | **Met (two, plus one per signed-in user)** | Sepolia BasicAccounts — Treasury [`0xF68CFa32…9D86`](https://sepolia.etherscan.io/address/0xF68CFa32241Fe4582151f842bF97B7D067f29D86) · Fleet ENS [`0x50b6C878…3576`](https://sepolia.etherscan.io/address/0x50b6C87848697056736b38712C84C3fFc1df3576) |
 | Public GitHub: setup, architecture, explorer/tx links | **Met** | Repo + `docs/BLOXCHAIN.md` (mint, allow, reject, held txs) |
-| Demo video **2–4 min** showing **allowed + rejected** on-chain | **Partial / action needed** | Combined Autark cut (~3:48) includes treasury **Success** allow; ENS Warden has allow + reject + held on-chain. Prefer a **2–4 min chapter** (or short clip) that clearly shows **one allow and one reject** (treasury USDC reject and/or ENS `agent-fleet` FAILED / `NoPermission`) — judges may skim past a long multi-prize reel |
+| Demo video **2–4 min** showing **allowed + rejected** on-chain | **Partial / action needed** | Combined Autark cut (**3:48**): Bloxchain chapter **3:25–3:48** shows treasury **Success** allow on Etherscan. ENS Warden allow + reject + held exist on-chain (table below) but are **not** both obvious in that 23s chapter — prefer a short clip with **one allow + one reject** |
 | Root **`FEEDBACK.md`** | **Met** | [`FEEDBACK.md`](FEEDBACK.md) |
 | Complete [Builder Feedback Form](https://forms.gle/DKkTisEkeEeh7nay7) with repo URL + link to `FEEDBACK.md` | **TODO** | Do before submit |
 | Note form completion in submission write-up | **TODO** | One line in ETHGlobal “how it’s made” / prize box |
@@ -28,8 +28,8 @@ Extending the Account contract: **not required** — we did not; we used BasicFa
 | Direction | Status | How Autark does it |
 |---|---|---|
 | **Multi-actor Accounts** | **Met** | OWNER (human/ENS admin) · FLEET_AGENT · BROADCASTER · RECOVERY; treasury owner/broadcaster split |
-| **Coordinated Account fleets** | **Met** | Two governed Accounts: treasury WETH rails + fleet ENS record rails |
-| **Review-before-settle** | **Met** | Routine `setText` runs at once; payee `setAddress` **held** → owner Approve/Cancel on `/governance` |
+| **Coordinated Account fleets** | **Met** | Two governed Accounts: treasury WETH rails + fleet ENS record rails. Each signed-in user also gets their own Account guarding their own resolver (`apps/api/src/warden/userWarden.ts`): same policy, the owner key is generated for them and held encrypted, it signs only when the user decides in their session, and the platform's broadcaster and agent keys hold the other roles and pay gas |
+| **Review-before-settle** | **Met** | Routine `setText` runs at once; payee `setAddress` **held** → owner Approve/Cancel on `/governance`; for a user's own Warden, the same approve/cancel lives on their own firm page |
 | **Composable stacks** | **Met** | Bloxchain + ENSv2 EAC + Hedera payment/identity story (desk still off Bloxchain keys) |
 
 Not a single bot with one bypassable off-chain check: refusals are **on-chain** (`NoPermission`, whitelist, ENS `EACUnauthorizedAccountRoles` inside FAILED records).
@@ -60,12 +60,25 @@ Not a single bot with one bypassable off-chain check: refusals are **on-chain** 
 
 ---
 
+## Demo video timestamps (Autark combined cut, **3:48**)
+
+File judges watch: `Autark-Demo-3m50.mp4`.
+
+| Time | On screen | Bloxchain prize thread |
+|---|---|---|
+| **3:25–3:48** | Sepolia Etherscan — Warden txs → **allowed** WETH `request-and-approve` **Success** | Governed BasicAccount rails; allow path on-chain |
+| *(not in combined cut)* | — | **Reject** path: point judges at proof txs above / [`docs/BLOXCHAIN.md`](docs/BLOXCHAIN.md) (USDC refuse, ENS `agent-fleet` FAILED, payee `NoPermission`, held→cancel) or cut a **2–4 min** allow+reject chapter |
+
+**Judges:** jump to **3:25**. For the “allowed **and** rejected” brief, use the explorer links in this file — the combined reel’s last chapter is allow-heavy.
+
+---
+
 ## Honest summary
 
 | | |
 |---|---|
 | Ready for ParticleCS? | **Yes on product + chain** |
-| Before submit | (1) Form + note it · (2) Ensure video chapter is **2–4 min** with **allow + reject** obvious · (3) Confirm `FEEDBACK.md` is on `main` |
+| Before submit | (1) Form + note it · (2) Ensure video chapter is **2–4 min** with **allow + reject** obvious (combined cut: **3:25–3:48** = allow only) · (3) Confirm `FEEDBACK.md` is on `main` |
 | Local machine note | New `WARDEN_*` keys after pull need Chinmay’s original broadcaster/agent keys (or owner-submitted role grants) before Cancel/demo CLI works locally — chain proofs above already exist |
 
 ---
@@ -73,8 +86,8 @@ Not a single bot with one bypassable off-chain check: refusals are **on-chain** 
 ## Form paste (repo + feedback file)
 
 ```text
-Repo: https://github.com/ChinmayNakwa/AI4LIFE
-FEEDBACK.md: https://github.com/ChinmayNakwa/AI4LIFE/blob/main/FEEDBACK.md
+Repo: https://github.com/ChinmayNakwa/Autark
+FEEDBACK.md: https://github.com/ChinmayNakwa/Autark/blob/main/FEEDBACK.md
 ```
 
 After submitting https://forms.gle/DKkTisEkeEeh7nay7, add to the ETHGlobal write-up:
