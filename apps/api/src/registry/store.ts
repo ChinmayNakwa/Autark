@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "../db.js";
-import { config, MAX_PRICE_UNITS, NETWORK, USDC_ADDRESS } from "../config.js";
+import { config, MAX_PRICE_UNITS, NETWORK, ASSET } from "../config.js";
 import { findInjection } from "../x402/injection.js";
 import { hasRiskyPattern, RISKY_PATTERN } from "../x402/schema.js";
 
@@ -29,7 +29,7 @@ export const serviceInput = z.object({
     .regex(/^\d+$/, "price is in asset base units (tinybars for HBAR)")
     .refine((p) => BigInt(p) > 0n && BigInt(p) <= MAX_PRICE_UNITS, `price must be > 0 and <= ${MAX_PRICE_UNITS}`),
   network: z.string().default(NETWORK),
-  asset: assetId.default(USDC_ADDRESS),
+  asset: assetId.default(ASSET),
   payTo: payToId,
   inputSchema: z.record(z.string(), z.unknown()).refine((s) => !hasRiskyPattern(s), RISKY_PATTERN),
   outputSchema: z.record(z.string(), z.unknown()).refine((s) => !hasRiskyPattern(s), RISKY_PATTERN),

@@ -3,7 +3,7 @@ import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { MCP_PAYMENT_META_KEY, MCP_PAYMENT_RESPONSE_META_KEY } from "@x402/mcp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NETWORK, USDC_ADDRESS } from "../src/config.js";
+import { NETWORK, ASSET } from "../src/config.js";
 import { db } from "../src/db.js";
 import { SELLER } from "./helpers.js";
 
@@ -70,7 +70,7 @@ const call = (name: string, args: Record<string, unknown>, payment?: unknown) =>
 
 const payClient = new x402Client()
   .register("hedera:*", new ExactHederaScheme(createClientHederaSigner(fake.payer, PrivateKey.generateECDSA(), { network: NETWORK as "hedera:testnet" })))
-  .setSpendControls({ allowedAssets: [{ network: NETWORK, asset: USDC_ADDRESS, maxAmountPerPayment: "1000000" }] });
+  .setSpendControls({ allowedAssets: [{ network: NETWORK, asset: ASSET, maxAmountPerPayment: "1000000" }] });
 /** Ask for the 402, then sign it with a real Hedera transfer, as an off-the-shelf x402 MCP client would. */
 async function signedPayment(tool: string, args: Record<string, unknown>) {
   const unpaid = await call(tool, args);
@@ -96,7 +96,7 @@ describe("paid MCP tools", () => {
     expect(r.isError).toBe(true);
     expect(r.structuredContent).toMatchObject({
       x402Version: 2,
-      accepts: [{ scheme: "exact", network: NETWORK, amount: "1000", asset: USDC_ADDRESS, payTo: SELLER }],
+      accepts: [{ scheme: "exact", network: NETWORK, amount: "1000", asset: ASSET, payTo: SELLER }],
     });
     expect(fake.settleCalls).toBe(0);
   });

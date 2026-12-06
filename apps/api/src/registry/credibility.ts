@@ -1,7 +1,7 @@
 import { createPublicClient, erc20Abi, http, verifyMessage, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
-import { config, fromUnits, USDC_ADDRESS } from "../config.js";
+import { config, fromUnits, ASSET } from "../config.js";
 import { db } from "../db.js";
 import { log } from "../log.js";
 import { workerTick } from "../workers.js";
@@ -86,11 +86,11 @@ async function walletHistory(address: string) {
   if (hit !== undefined && hit !== null && Date.now() - hit.at < 10 * 60_000) return hit;
   if (process.env.VITEST) return null;
   // EVM history only: on the Hedera rail the asset is an HTS/HBAR id (0.0.x), so there is nothing to read here.
-  if (!isEvmAddress(USDC_ADDRESS) || !isEvmAddress(address)) return null;
+  if (!isEvmAddress(ASSET) || !isEvmAddress(address)) return null;
   try {
     const [nonce, usdc, code] = await Promise.all([
       pub.getTransactionCount({ address: address as Hex }),
-      pub.readContract({ address: USDC_ADDRESS as Hex, abi: erc20Abi, functionName: "balanceOf", args: [address as Hex] }),
+      pub.readContract({ address: ASSET as Hex, abi: erc20Abi, functionName: "balanceOf", args: [address as Hex] }),
       pub.getCode({ address: address as Hex }),
     ]);
     const v = { at: Date.now(), nonce, usdc, contract: Boolean(code && code !== "0x") };

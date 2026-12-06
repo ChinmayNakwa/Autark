@@ -361,6 +361,11 @@ CREATE TABLE IF NOT EXISTS users (
         CREATE INDEX IF NOT EXISTS idx_runs_owner_ts ON runs (owner, ts);
       `),
   },
+  {
+    version: 15,
+    name: "leases: one holder at a time for the background loops",
+    up: (db) => db.exec("CREATE TABLE IF NOT EXISTS leases (name TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at INTEGER NOT NULL)"),
+  },
 ];
 
 export function currentVersion(db: Db): number {

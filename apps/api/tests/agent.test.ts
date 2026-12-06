@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_TURNS, runAgent } from "../src/buyer/agent.js";
 import { Ctx, type RunState } from "../src/buyer/purchase.js";
-import { NETWORK, USDC_ADDRESS } from "../src/config.js";
+import { NETWORK, ASSET } from "../src/config.js";
 import { searchServices, upsertService } from "../src/registry/store.js";
 import { sellerDefs } from "../src/sellers/index.js";
 import { BudgetLedger } from "../src/x402/budget.js";
@@ -18,7 +18,7 @@ beforeAll(() => {
       method: d.method,
       price: (typeof d.listedPrice === "function" ? d.listedPrice() : d.listedPrice).toString(),
       network: NETWORK,
-      asset: USDC_ADDRESS,
+      asset: ASSET,
       payTo: SELLER,
       inputSchema: d.inputSchema,
       outputSchema: d.outputSchema,

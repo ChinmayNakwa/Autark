@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { assertConfig } from "./configCheck.js";
 import { agent } from "./agents/routes.js";
 import { createApp } from "./app.js";
 import { auth } from "./auth/routes.js";
@@ -8,21 +9,19 @@ import { config } from "./config.js";
 import { buyerAddress, infoContributors } from "./info.js";
 import { mcp } from "./mcp/server.js";
 import { startMcpChecks } from "./mcpseller/health.js";
+import { startLeaderLoops } from "./background.js";
 import { startCredibilityRefresh } from "./registry/credibility.js";
 import { verifyBuiltIns } from "./registry/probe.js";
 import { registry } from "./registry/routes.js";
 import { activeSellerDefs, buildSellers, seedRegistry } from "./sellers/index.js";
 import { startSellerProcesses } from "./sellers/supervisor.js";
-import { startResolver } from "./x402/resolver.js";
 import { startEnsOwnerSync } from "./auth/ensOwner.js";
-import { startFirmStatusLoop } from "./firm/status.js";
 import { startEnsSync } from "./registry/ens.js";
-import { startEnsWatcher } from "./registry/watcher.js";
-import { startGovernanceLoop } from "./fleet/loop.js";
 import { getResourceServer } from "./x402/resourceServer.js";
 import { cfoRoutes } from "./cfo/routes.js";
-import { startCfoLoop } from "./cfo/engine.js";
-import { startDca } from "./dca/dca.js";
+
+// Refuse to start on a mistyped limit, id or key rather than run with a silent 0.
+assertConfig();
 
 // SELLER_PROCESSES=on: each seller runs as its own process and this server forwards /sellers/<id>/... to it.
 const remote = config.sellerProcesses
@@ -46,15 +45,13 @@ app.route("/registry/cfo", cfoRoutes);
 
 seedRegistry(active);
 markInterruptedRuns();
-startResolver();
 startEnsSync();
-startEnsOwnerSync();
-startFirmStatusLoop();
-startEnsWatcher();
-startGovernanceLoop();
+startEnsOwnerSync(); // read-only, so every instance keeps its own copy of the on-chain owner
 startMcpChecks();
-startCfoLoop();
-startDca();
+// Loops that must run in one process only (CFO, DCA, governance, ENS watcher, resolver) take a lease first.
+// RUN_WORKERS=off leaves them to a separate `npm run worker` process.
+if (config.runWorkers === "inline") startLeaderLoops();
+else console.log("  workers    off here (run `npm run worker -w @autark/api` somewhere)");
 
 serve({ fetch: app.fetch, port: config.port }, () => {
   console.log(`Autark API on http://localhost:${config.port}  (public: ${config.publicBaseUrl})`);

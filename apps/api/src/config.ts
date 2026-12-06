@@ -23,14 +23,7 @@ export const EXPLORER_TX = env("EXPLORER_TX", NETWORK.startsWith("hedera:") ? `h
 /** The most a single paid call may cost, in ASSET units (display value in env, e.g. "0.10"). */
 export const MAX_PRICE_UNITS = toUnits(env("MAX_PRICE", "0.10"));
 
-/**
- * @deprecated legacy names kept so the ported x402 code compiles while it is being moved to Hedera.
- * Use ASSET / ASSET_DECIMALS. Remove when the Hedera rail lands.
- */
-export const USDC_ADDRESS = ASSET;
-/** @deprecated see USDC_ADDRESS */
-export const USDC_DECIMALS = ASSET_DECIMALS;
-/** @deprecated EIP-712 domain of Base Sepolia USDC; only the old EVM payment code uses it. */
+/** EIP-712 domain of an EVM payment asset; only read when a listing is priced on an eip155 network. */
 export const USDC_EIP712 = { name: env("PAYMENT_ASSET_EIP712_NAME", "USDC"), version: env("PAYMENT_ASSET_EIP712_VERSION", "2") } as const;
 
 export const config = {
@@ -145,6 +138,11 @@ export const config = {
     newAttempts: Number(env("REPUTATION_NEW_ATTEMPTS", "3")),
   },
   // SELLER_PROCESSES=on runs every built-in seller as its own process (own port, own SQLite file) behind the same public URLs.
+  // Where the background loops (CFO, governance, ENS watcher, DCA, settlement resolver) run: "inline" = in this web server
+  // (default), "off" = never here (a separate `npm run worker` process runs them), "only" is what that worker process sets.
+  get runWorkers(): "inline" | "off" {
+    return env("RUN_WORKERS", "inline").toLowerCase() === "off" ? "off" : "inline";
+  },
   sellerProcesses: env("SELLER_PROCESSES", "off").toLowerCase() === "on",
   sellerBasePort: Number(env("SELLER_BASE_PORT", "4100")),
   seedAdversarial: env("SEED_ADVERSARIAL", "false") === "true",

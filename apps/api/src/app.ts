@@ -3,6 +3,7 @@ import { ASSET, ASSET_DECIMALS, ASSET_SYMBOL, config, EXPLORER_TX, NETWORK } fro
 import { requestSizeLimit } from "./http/bodyLimit.js";
 import { corsPolicy, sameSiteWrites } from "./http/cors.js";
 import { healthz } from "./http/health.js";
+import { metrics, readyz } from "./http/ready.js";
 import { apiSecurityHeaders, privateNoStore } from "./http/headers.js";
 import { rateLimit } from "./http/rateLimit.js";
 import { onServerError, requestIds, requestLog } from "./http/requestLog.js";
@@ -29,6 +30,8 @@ export function createApp(info: InfoContributor[] = []) {
   app.onError(onServerError);
 
   app.get("/healthz", healthz);
+  app.get("/readyz", readyz);
+  app.get("/metrics", metrics);
   app.get("/api/info", async (c) => {
     const extra = Object.assign({}, ...(await Promise.all(info.map(async (f) => f()))));
     return c.json({

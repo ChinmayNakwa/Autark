@@ -1,6 +1,6 @@
 import { defiPulse, pulseInput, pulseOutput } from "../cfo/pulse.js";
 import { Hono } from "hono";
-import { config, NETWORK, USDC_ADDRESS } from "../config.js";
+import { config, NETWORK, ASSET } from "../config.js";
 import { chainRoute } from "../chains/chains.js";
 import { hostedRoute } from "../hosted/agents.js";
 import { mcpToolRoute } from "../mcpseller/servers.js";
@@ -366,7 +366,7 @@ export function seedRegistry(active: SellerDef[]) {
       method: def.method,
       price: resolvePrice(def.listedPrice).toString(),
       network: NETWORK,
-      asset: USDC_ADDRESS,
+      asset: ASSET,
       payTo: def.payTo,
       inputSchema: def.inputSchema,
       outputSchema: def.outputSchema,
