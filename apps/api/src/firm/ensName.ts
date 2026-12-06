@@ -1,3 +1,4 @@
+import { QuotaError, takeQuota } from "../platform/quota.js";
 import { TEXT, textCall } from "@autark/ens";
 import { config, fleetName } from "../config.js";
 import { db } from "../db.js";
@@ -90,6 +91,13 @@ async function claimNameNow(user: string): Promise<ReturnType<typeof ensState>> 
   const p = getProfile(user);
   if (!p?.isPublic) throw new EnsNameError("make your firm public first: the name points at your public page");
   if (row(user)) return ensState(user);
+  // The platform deploys a resolver and writes records for every claim: bounded per day across all firms.
+  try {
+    takeQuota("ens_claim", user);
+  } catch (err) {
+    if (err instanceof QuotaError) throw new EnsNameError(err.message, 503);
+    throw err;
+  }
   const name = fleetName(p.slug);
   const texts = firmTexts(p.slug)!;
   const calls = Object.entries(texts).map(([k, v]) => textCall(name, k, v));

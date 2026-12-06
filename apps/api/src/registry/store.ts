@@ -222,6 +222,11 @@ export function listServices(): Service[] {
   return db.prepare(SELECT_SERVICES).all().map(rowToService);
 }
 
+/** Sets a listing's price (base units) and nothing else; false when there is no such listing. */
+export function setListedPrice(id: string, price: bigint): boolean {
+  return db.prepare("UPDATE services SET price = ? WHERE id = ?").run(price.toString(), id).changes > 0;
+}
+
 export function getService(id: string): Service | undefined {
   const r = db.prepare(`${SELECT_SERVICES} WHERE services.id = ?`).get(id);
   return r ? rowToService(r) : undefined;

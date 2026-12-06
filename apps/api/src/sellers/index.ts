@@ -14,6 +14,7 @@ import { getRate } from "./fx.js";
 import { childDeskRoute } from "../fleet/childDesk.js";
 import { getFleetAccount } from "../fleet/accounts.js";
 import { deskPrice } from "../desk/solvency.js";
+import { deskRefund } from "../desk/refund.js";
 import { BRIEF_ID, briefDescription, briefInput, briefOutput, briefUnavailable, travelBrief } from "./brief.js";
 import { fxInput, fxOutput, summariseInput, summariseOutput } from "./schemas.js";
 import { analyseSentiment, sentimentInput, sentimentOutput } from "./sentiment.js";
@@ -93,6 +94,9 @@ interface SellerDef {
   inProcess?: boolean;
   /** Why this seller cannot run right now (a missing wallet), or undefined. */
   unavailable?: () => string | undefined;
+  /** "before" for a seller that spends money while it works: it settles first and refunds a failed job (see paidRoute). */
+  settle?: "after" | "before";
+  refund?: (r: { payer: string; amount: bigint; reason: string }) => Promise<string>;
   handler: (input: any) => Promise<any>;
 }
 
@@ -281,6 +285,9 @@ export function sellerDefs(): SellerDef[] {
         "Autark's Export Desk: sells a destination quote-pack, hires FX / city / brief specialists on Hedera, keeps the margin.",
       inProcess: true,
       unavailable: briefUnavailable,
+      // The desk pays its suppliers while it works: it is paid first, and pays a failed job back.
+      settle: "before",
+      refund: deskRefund(() => config.travelBriefAccountId, () => config.travelBriefKey),
       handler: travelBrief,
     },
     ...[fxBackupDef()].filter((d): d is SellerDef => d !== null),
@@ -323,6 +330,8 @@ export function mountSeller(app: Hono, def: SellerDef) {
     inputSchema: def.inputSchema,
     outputSchema: def.outputSchema,
     selfValidate: def.selfValidate,
+    settle: def.settle,
+    refund: def.refund,
     handler: def.handler,
   });
   if (def.method === "GET") app.get(`/${def.id}${def.path}`, handler);

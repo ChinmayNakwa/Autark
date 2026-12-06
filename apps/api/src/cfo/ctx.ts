@@ -63,8 +63,21 @@ export const defaultCtx = (): CfoCtx => ({
 });
 
 const storage = new AsyncLocalStorage<CfoCtx>();
+/** For reading (names, limits, state keys): outside any context this is Autark's own CFO. */
 export const currentCtx = (): CfoCtx => storage.getStore() ?? defaultCtx();
 export const withCtx = <T>(ctx: CfoCtx, fn: () => T): T => storage.run(ctx, fn);
+/** Puts the rest of this async flow in `ctx` (a one-off script); request handlers use withCtx. */
+export const enterCtx = (ctx: CfoCtx) => storage.enterWith(ctx);
+
+/**
+ * For signing: the context must have been set on purpose. A code path that forgot withCtx would otherwise fall back to
+ * Autark's CFO and move Autark's money while serving a user; this makes it fail instead.
+ */
+export function signingCtx(): CfoCtx {
+  const ctx = storage.getStore();
+  if (!ctx) throw new Error("no CFO context set: wrap the call in withCtx(userCtx(user)) or withCtx(defaultCtx())");
+  return ctx;
+}
 
 /** One lock per firm: ticks, proposals and approvals of one CFO never overlap, and different firms do not wait on each other. */
 const locks = new Map<string, Mutex>();

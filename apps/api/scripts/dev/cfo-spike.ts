@@ -10,6 +10,7 @@
 import { formatUnits } from "viem";
 import { bonzoPreflight, readBonzoReserve } from "../../src/cfo/bonzo.js";
 import { cfoAccount, publicClient } from "../../src/cfo/evm.js";
+import { defaultCtx, enterCtx } from "../../src/cfo/ctx.js";
 import {
   quoteHbarToSauce,
   quoteSauceToHbar,
@@ -25,6 +26,8 @@ import {
 
 const hbar = Number(process.argv[2] ?? "2");
 const tinybars = BigInt(Math.round(hbar * 1e8));
+// This script moves Autark's own CFO money: say so explicitly.
+enterCtx(defaultCtx());
 const me = cfoAccount().address;
 const bal = async () => Number(formatUnits(await publicClient().getBalance({ address: me }), 18)).toFixed(4);
 const show = (steps: { step: string; url: string }[]) => steps.forEach((s) => console.log("  ", s.step, s.url));

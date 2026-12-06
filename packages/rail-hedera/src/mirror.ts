@@ -20,6 +20,8 @@ interface MirrorTransfer {
 export interface MirrorTransaction {
   result?: string;
   transaction_id?: string;
+  /** "seconds.nanos" */
+  consensus_timestamp?: string;
   transfers?: MirrorTransfer[];
   token_transfers?: MirrorTransfer[];
 }
@@ -54,6 +56,8 @@ export async function findSettledTransfer(opts: {
   payTo: string;
   asset: string;
   minAmount: bigint;
+  /** Ignore a transfer that reached consensus before this (unix seconds): it belongs to an earlier request. */
+  notBeforeS?: number;
   fetchFn?: typeof fetch;
 }): Promise<SettledTransfer | null> {
   const base = opts.mirrorUrl.replace(/\/$/, "");
@@ -62,6 +66,7 @@ export async function findSettledTransfer(opts: {
   const body = (await res.json()) as { transactions?: MirrorTransaction[] };
   for (const tx of body.transactions ?? []) {
     if (tx.result !== "SUCCESS") continue;
+    if (opts.notBeforeS !== undefined && !(Number(tx.consensus_timestamp) >= opts.notBeforeS)) continue;
     const amount = creditTo(tx, opts.payTo, opts.asset);
     if (amount >= opts.minAmount && amount > 0n) return { transaction: tx.transaction_id ?? opts.transactionId, amount };
   }

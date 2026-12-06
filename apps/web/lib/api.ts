@@ -211,3 +211,10 @@ export const createMyDesk = () => send<unknown>("POST", "/registry/mine/desk");
 export const fundMyDesk = (amount: number) => send<{ tx: string; url: string | null }>("POST", "/registry/mine/desk/fund", { amount });
 
 export const wardenAct = (path: string, body?: unknown) => send<{ result?: string; hash?: string }>("POST", `/registry/mine/warden${path}`, body);
+
+/** Approving a held Warden request takes the user's own wallet signature on a message the server issues for it. */
+export async function approveWardenRequest(txId: string, sign: (message: string) => Promise<string>) {
+  const { message } = await send<{ message: string }>("GET", `/registry/mine/warden/requests/${txId}/approval`);
+  const signature = await sign(message);
+  return wardenAct(`/requests/${txId}/approve`, { signature });
+}

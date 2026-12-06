@@ -78,3 +78,13 @@ describe("findSettledTransfer", () => {
     expect(await findSettledTransfer({ ...base, fetchFn: fakeFetch({}, 404) })).toBeNull();
   });
 });
+
+describe("findSettledTransfer with notBeforeS", () => {
+  const landed = (ts: string) => fakeFetch({ transactions: [{ result: "SUCCESS", consensus_timestamp: ts, transaction_id: "x", transfers: [{ account: "0.0.5005", amount: 1000 }] }] });
+  it("ignores a transfer older than the window: it paid for an earlier request, not this one", async () => {
+    expect(await findSettledTransfer({ ...base, notBeforeS: 1_700_000_500, fetchFn: landed("1700000000.000000001") })).toBeNull();
+  });
+  it("accepts one inside the window", async () => {
+    expect(await findSettledTransfer({ ...base, notBeforeS: 1_699_999_900, fetchFn: landed("1700000000.000000001") })).toMatchObject({ amount: 1000n });
+  });
+});

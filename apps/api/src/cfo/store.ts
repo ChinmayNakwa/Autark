@@ -159,6 +159,31 @@ export function boughtSince(sinceMs: number): bigint {
 export const dcaSauce = (): bigint => BigInt(getState("dca_sauce") ?? "0");
 export const addDcaSauce = (amount: bigint) => setState("dca_sauce", String(dcaSauce() + amount));
 
+/**
+ * A user's CFO shares its wallet with the user's own DCA savings, so it may only move the SAUCE its own swaps and
+ * unstakes produced ("loose_sauce"); everything else in the wallet is the user's. Autark's CFO owns its whole wallet.
+ */
+export const cfoLooseSauce = (): bigint => BigInt(getState("loose_sauce") ?? "0");
+export function addCfoLooseSauce(delta: bigint) {
+  const next = cfoLooseSauce() + delta;
+  setState("loose_sauce", String(next > 0n ? next : 0n));
+}
+
+/** SAUCE in the wallet the current CFO may stake or sell: not what it bought to hold, and for a user's CFO only its own. */
+export function movableSauce(walletSauce: bigint): bigint {
+  const held = dcaSauce() < walletSauce ? dcaSauce() : walletSauce;
+  const loose = walletSauce - held;
+  if (currentCtx().isDefault) return loose;
+  const own = cfoLooseSauce();
+  return own < loose ? own : loose;
+}
+
+/** SAUCE a user's CFO holds in their wallet (its buys and its loose SAUCE); DCA's "sell all" must leave it. */
+export function cfoSauceOf(user: string): bigint {
+  const read = (k: string) => (db.prepare("SELECT value FROM cfo_state WHERE key = ?").get(`${user.toLowerCase()}:${k}`) as { value: string } | undefined)?.value;
+  return BigInt(read("dca_sauce") ?? "0") + BigInt(read("loose_sauce") ?? "0");
+}
+
 const SAMPLES_KEPT = 48;
 const SAMPLE_MAX_AGE_MS = 7 * 24 * 3_600_000;
 

@@ -23,7 +23,7 @@ describe("rateGroup", () => {
     expect(rateGroup("DELETE", "/agent/llm", false)).toBe("write");
     expect(rateGroup("GET", "/sellers/fx-rates/rate", false)).toBe("x402");
     expect(rateGroup("POST", "/mcp", false)).toBe("x402");
-    expect(rateGroup("GET", "/sellers/fx-rates/rate", true)).toBeNull();
+    expect(rateGroup("GET", "/sellers/fx-rates/rate", true)).toBe("x402paid");
     expect(rateGroup("OPTIONS", "/buyer/run", false)).toBeNull();
   });
 });
@@ -52,10 +52,12 @@ describe("rateLimit", () => {
     expect((await hit(a, "/buyer/runs/x")).status).toBe(200);
   });
 
-  it("never limits paid x402 calls, this machine or a server with RATE_LIMIT=off", async () => {
-    const { a } = app({ x402: 0, auth: 0 });
+  it("limits paid x402 calls in their own group; never this machine or a server with RATE_LIMIT=off", async () => {
+    const { a } = app({ x402: 0, x402paid: 1, auth: 0 });
     expect((await hit(a, "/sellers/fx/rate")).status).toBe(429);
     expect((await hit(a, "/sellers/fx/rate", { headers: { "PAYMENT-SIGNATURE": "abc" } })).status).toBe(200);
+    // A junk payment header does not switch the limit off.
+    expect((await hit(a, "/sellers/fx/rate", { headers: { "PAYMENT-SIGNATURE": "abc" } })).status).toBe(429);
     expect((await hit(a, "/auth/login", { method: "POST", ip: "127.0.0.1" })).status).toBe(200);
     process.env.RATE_LIMIT = "off";
     expect((await hit(a, "/auth/login", { method: "POST" })).status).toBe(200);

@@ -70,6 +70,21 @@ export function getDeskState(agent?: string): DeskState {
   return { status: row.status, priceBps: row.price_bps, updatedAt: row.updated_at, note: row.note };
 }
 
+/**
+ * Called when a desk's price changes, with its agent name (undefined = the main desk) and the new price. The registry
+ * listing must follow the price: buyers refuse a 402 that asks more than the listing, so a repriced desk whose listing
+ * kept the old price would be refused by every buyer.
+ */
+type PriceListener = (agent: string | undefined, price: bigint) => void;
+const priceListeners: PriceListener[] = [];
+export function onDeskPriceChange(fn: PriceListener): () => void {
+  priceListeners.push(fn);
+  return () => {
+    const i = priceListeners.indexOf(fn);
+    if (i >= 0) priceListeners.splice(i, 1);
+  };
+}
+
 export function setDeskState(partial: Partial<DeskState> & { note?: string }, agent?: string): DeskState {
   const cur = getDeskState(agent);
   const next: DeskState = {
@@ -81,6 +96,16 @@ export function setDeskState(partial: Partial<DeskState> & { note?: string }, ag
   const row = { status: next.status, priceBps: next.priceBps, updatedAt: next.updatedAt, note: next.note };
   if (agent) writeAgentRow.run({ agent, ...row });
   else writeRow.run(row);
+  if (next.priceBps !== cur.priceBps) {
+    const price = (DESK_BASE_PRICE * BigInt(next.priceBps)) / 100n;
+    for (const fn of priceListeners) {
+      try {
+        fn(agent, price);
+      } catch {
+        /* a listener's failure must not undo the state change */
+      }
+    }
+  }
   return next;
 }
 
@@ -140,6 +165,9 @@ export function evaluateSolvency(opts: {
     } else if (runway < RUNWAY_REPRICE_HOURS && priceBps < 120) {
       priceBps = 120;
       note = `runway ${runway.toFixed(2)}h < ${RUNWAY_REPRICE_HOURS}h → +20% price`;
+    } else if (runway >= RUNWAY_REPRICE_HOURS && priceBps !== 100) {
+      priceBps = 100;
+      note = `runway recovered to ${runway.toFixed(2)}h → base price`;
     }
   }
 
@@ -234,8 +262,9 @@ export function refreshAfterJob(balance: bigint, typicalCost: bigint = DESK_TYPI
       note: `runway ${runway.toFixed(2)}h → holding ${Math.max(cur.priceBps, 120)}bps price`,
     });
   }
-  if (cur.status !== "active") {
-    return set({ status: "active", note: `runway recovered to ${runway.toFixed(2)}h` });
+  // Runway is healthy again: reopen and drop any surge back to the base price.
+  if (cur.status !== "active" || cur.priceBps !== 100) {
+    return set({ status: "active", priceBps: 100, note: `runway recovered to ${runway.toFixed(2)}h` });
   }
   return cur;
 }

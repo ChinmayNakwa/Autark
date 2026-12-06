@@ -2,7 +2,7 @@ import { config } from "../config.js";
 import { bonzoPreflight, readBonzoReserve } from "./bonzo.js";
 import { cfoAccount, publicClient, WEI_PER_TINYBAR } from "./evm.js";
 import type { MarketSnapshot } from "./model.js";
-import { dcaSauce } from "./store.js";
+import { dcaSauce, movableSauce } from "./store.js";
 import { quoteHbarToSauce, quoteHbarToSauceV1, quoteSauceToHbar, quoteSauceToHbarV1, SAUCE_DECIMALS, sauceBalance, saucerStats, xsauceBalance, xsauceToSauce } from "./saucerswap.js";
 
 /**
@@ -95,13 +95,15 @@ export async function readPositions(): Promise<Positions> {
   // SAUCE bought by DCA is a holding, not a staked position: the breaker and "unstake" leave it alone.
   const bought = dcaSauce();
   const held = bought < sauce ? bought : sauce;
-  const inSauce = (await xsauceToSauce(xsauce)) + sauce - held;
+  // For a user's CFO, SAUCE its own moves did not produce is the user's DCA savings: neither held nor a position here.
+  const loose = movableSauce(sauce);
+  const inSauce = (await xsauceToSauce(xsauce)) + loose;
   const cfoHbar = wei / WEI_PER_TINYBAR;
-  if (inSauce === 0n) return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: 0n, stakedHbar: 0n, valuedBy: "none" };
+  if (inSauce === 0n) return { cfoHbar, sauce: loose, dcaSauce: held, xsauce, sauceValue: 0n, stakedHbar: 0n, valuedBy: "none" };
   // A position must never read as zero because a quote failed: the circuit breaker would think nothing is at risk.
   const v2 = await orNull(quoteSauceToHbar(inSauce));
-  if (v2 !== null && v2 > 0n) return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: v2, valuedBy: "v2" };
+  if (v2 !== null && v2 > 0n) return { cfoHbar, sauce: loose, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: v2, valuedBy: "v2" };
   const v1 = await orNull(quoteSauceToHbarV1(inSauce));
-  if (v1 !== null && v1 > 0n) return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: v1, valuedBy: "v1" };
-  return { cfoHbar, sauce: sauce - held, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: 1n, valuedBy: "unknown" };
+  if (v1 !== null && v1 > 0n) return { cfoHbar, sauce: loose, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: v1, valuedBy: "v1" };
+  return { cfoHbar, sauce: loose, dcaSauce: held, xsauce, sauceValue: inSauce, stakedHbar: 1n, valuedBy: "unknown" };
 }

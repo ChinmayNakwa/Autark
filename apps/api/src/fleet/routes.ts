@@ -94,7 +94,10 @@ export function governanceView() {
     lastRun: lastLoopRun(),
     pending: openProposals(),
     proposals: listProposals(30),
-    children: listFleetAccounts().map((a) => ({ ...a, name: a.kind === "child" ? childName(a.label) : null })),
+    // Autark's own fleet only: a user's desk is theirs (and its owner's address is not for this public page).
+    children: listFleetAccounts()
+      .filter((a): a is typeof a & { kind: "child" | "standby" } => a.kind === "child" || a.kind === "standby")
+      .map(({ owner: _owner, ...a }) => ({ ...a, name: a.kind === "child" ? childName(a.label) : null })),
     log: governanceLog(),
   };
 }

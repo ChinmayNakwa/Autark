@@ -375,12 +375,14 @@ export class SafePayer {
     if (!paidRes.ok) {
       if (charged) {
         reservation.commit();
+        // A seller that settles before working pays a failed job back in a separate transfer and names it.
+        const refundTx = typeof body === "object" && body && typeof (body as { refundTx?: unknown }).refundTx === "string" ? (body as { refundTx: string }).refundTx : null;
         return finish({
           status: "paid_output_rejected",
           paid: asked,
           asked,
           txHash: settle!.transaction,
-          reason: `seller settled but returned ${paidRes.status}`,
+          reason: `seller settled but returned ${paidRes.status}${refundTx ? `; seller says it refunded in ${refundTx}` : ""}`,
         });
       }
       let msg =

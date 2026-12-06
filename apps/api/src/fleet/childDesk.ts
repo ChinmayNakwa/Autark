@@ -1,14 +1,15 @@
 import type { Context } from "hono";
 import { usdcBalance } from "../agents/wallet.js";
 import { ASSET, NETWORK, config } from "../config.js";
-import { deskPrice } from "../desk/solvency.js";
+import { deskPrice, onDeskPriceChange } from "../desk/solvency.js";
+import { deskRefund } from "../desk/refund.js";
 import { verifyService } from "../registry/probe.js";
-import { getService, searchServices, type Service, upsertService } from "../registry/store.js";
+import { getService, searchServices, type Service, setListedPrice, upsertService } from "../registry/store.js";
 import { BRIEF_ID, briefInput, briefOutput, travelBrief, type BriefDeps } from "../sellers/brief.js";
 import { paidRoute } from "../x402/paidRoute.js";
 import { SafePayer } from "../x402/safePayer.js";
 import { capForWallet } from "../x402/spendCap.js";
-import { type FleetAccount, fleetKey, getFleetAccount } from "./accounts.js";
+import { type FleetAccount, fleetKey, getFleetAccount, listFleetAccounts } from "./accounts.js";
 
 /**
  * A desk spawned by a profitable one: the same desk code under its own ENS name, paid into its own Hedera account,
@@ -23,6 +24,19 @@ const isChild = (a: FleetAccount | null): a is FleetAccount => a?.kind === "chil
 const isUserDesk = (a: FleetAccount | null): a is FleetAccount => a?.kind === "user";
 /** The agent name a desk publishes under: a child's label under the fleet, a user's `desk.<handle>` under the fleet's parent. */
 export const deskNameOf = (a: FleetAccount) => (a.kind === "user" ? `${a.label}.${config.ens.parent || "autark.eth"}` : childName(a.label));
+
+/** The listing id of the desk publishing under `agent` (undefined = Autark's main desk), or null if none. */
+export function deskServiceId(agent: string | undefined): string | null {
+  if (agent === undefined) return BRIEF_ID;
+  return listFleetAccounts().find((a) => (a.kind === "child" || a.kind === "user") && deskNameOf(a) === agent)?.serviceId ?? null;
+}
+
+// A desk's listing follows its price: buyers refuse a 402 above the listing, so a surge the listing does not show would
+// turn every buyer away instead of charging them more.
+onDeskPriceChange((agent, price) => {
+  const id = deskServiceId(agent);
+  if (id) setListedPrice(id, price);
+});
 
 /** The child's marketplace listing: the desk's schemas and price rules, paid into the child's account. */
 export async function registerChildListing(account: FleetAccount): Promise<Service> {
@@ -79,6 +93,9 @@ export async function childDeskRoute(c: Context) {
     payTo: account.accountId,
     inputSchema: briefInput,
     outputSchema: briefOutput,
+    // Settled before the desk hires anyone, and a failed job is paid back from the desk's own account.
+    settle: "before",
+    refund: deskRefund(() => account.accountId, () => fleetKey(account.serviceId)),
     handler: (input: { city: string; amount: number; from: string; hindi?: boolean }) => travelBrief(input, childDeps(account)),
   });
   return route(c);

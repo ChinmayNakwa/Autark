@@ -36,9 +36,9 @@ export async function chainTime(): Promise<number> {
  */
 export async function lookupAuthorization(auth: AuthRef, now = Math.floor(Date.now() / 1000)): Promise<AuthLookup> {
   const key = auth.nonce;
-  if (!key || key.startsWith("tx:") || key.startsWith("sig:")) {
-    return { state: auth.validBefore <= now ? "unused" : "unknown", expired: auth.validBefore <= now };
-  }
+  // A hash of bytes we could not decode names no transaction the mirror node can find, so it can never prove the
+  // payment did not land. The buyer keeps such an amount spent; the ledger keeps the row open instead of guessing.
+  if (!key || key.startsWith("tx:") || key.startsWith("sig:")) return { state: "unknown" };
   try {
     const res = await fetch(`${config.hedera.mirrorUrl}/transactions/${encodeURIComponent(mirrorTransactionId(key))}`);
     if (res.status === 404) {

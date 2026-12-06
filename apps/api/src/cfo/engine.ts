@@ -10,9 +10,10 @@ import { getUserDesk } from "../desk/userDesk.js";
 import { deskNameOf } from "../fleet/childDesk.js";
 import { fleetKey } from "../fleet/accounts.js";
 import { withWalletLock } from "../agents/wallet.js";
-import { autoFirms, currentCtx, lockFor, userCtx, withCtx } from "./ctx.js";
+import { autoFirms, currentCtx, defaultCtx, lockFor, signingCtx, userCtx, withCtx } from "./ctx.js";
 import { getService } from "../registry/store.js";
 import { capForWallet } from "../x402/spendCap.js";
+import { dailyRoom } from "../x402/userCap.js";
 import { SafePayer } from "../x402/safePayer.js";
 import { bonzoPreflight } from "./bonzo.js";
 import { snapshotFromPulse } from "./pulse.js";
@@ -29,6 +30,7 @@ import {
   checkAction,
   describe,
   forecastAgent,
+  hbar,
   ruleDecision,
   tinybars,
   type Action,
@@ -41,7 +43,9 @@ import {
 } from "./model.js";
 import { quoteHbarToSauce, quoteSauceToHbar, sauceBalance, stakeSauce, swapHbarForSauce, swapSauceForHbar, unstakeXsauce } from "./saucerswap.js";
 import {
+  addCfoLooseSauce,
   addDcaSauce,
+  movableSauce,
   boughtSince,
   CFO_AGENT,
   dcaSauce,
@@ -240,10 +244,25 @@ async function hederaTransfer(step: string, from: string, key: string, to: strin
   return { step, hash: r.transactionId as `0x${string}`, url: `${EXPLORER_TX}${r.transactionId}` };
 }
 
-/** SAUCE that staking may move: everything but what DCA bought. */
+/** SAUCE that staking may move: not what the CFO bought to hold, and in a user's wallet only what the CFO's own moves left. */
 async function looseSauce(): Promise<bigint> {
-  const loose = (await sauceBalance()) - dcaSauce();
-  return loose > 0n ? loose : 0n;
+  return movableSauce(await sauceBalance());
+}
+
+/**
+ * Runs one step that changes the wallet's SAUCE. A user's CFO credits itself with the change (a swap's output before it
+ * is staked, an unstake's before it is sold, a remainder): that, never the user's own DCA savings, is what it may move.
+ * Execution holds the user's wallet lock, so no DCA trade lands between the two balance reads.
+ */
+async function ownSauceStep<T>(fn: () => Promise<T>): Promise<T> {
+  if (currentCtx().isDefault) return fn();
+  const before = await sauceBalance();
+  try {
+    return await fn();
+  } finally {
+    const after = await sauceBalance().catch(() => null);
+    if (after !== null) addCfoLooseSauce(after - before);
+  }
 }
 
 /**
@@ -263,9 +282,9 @@ export async function execute(a: Action, p: Policy, decisionId: number, steps: T
     }
     case "stake": {
       const quote = await quoteHbarToSauce(a.amount);
-      steps.push(await swapHbarForSauce(a.amount, slip(quote, p)));
+      steps.push(await ownSauceStep(() => swapHbarForSauce(a.amount, slip(quote, p))));
       const sauce = await looseSauce();
-      steps.push(...(await stakeSauce(sauce)));
+      steps.push(...(await ownSauceStep(() => stakeSauce(sauce))));
       return steps;
     }
     case "unstake": {
@@ -273,16 +292,16 @@ export async function execute(a: Action, p: Policy, decisionId: number, steps: T
       if (pos.xsauce === 0n && pos.sauce === 0n) throw new Error("nothing staked");
       const proportional = a.amount !== "all" && pos.valuedBy !== "unknown" && a.amount < pos.stakedHbar;
       const share = proportional ? (pos.xsauce * (a.amount as bigint)) / pos.stakedHbar : pos.xsauce;
-      if (share > 0n) steps.push(...(await unstakeXsauce(share)));
+      if (share > 0n) steps.push(...(await ownSauceStep(() => unstakeXsauce(share))));
       const sauce = await looseSauce();
       const quote = await quoteSauceToHbar(sauce);
-      steps.push(...(await swapSauceForHbar(sauce, slip(quote, p))));
+      steps.push(...(await ownSauceStep(() => swapSauceForHbar(sauce, slip(quote, p)))));
       return steps;
     }
     case "top_up": {
       const m = fleet().find((x) => x.agent === a.agent);
       if (!m) throw new Error(`unknown agent ${a.agent}`);
-      const step = await hederaTransfer(`top up ${a.agent}`, currentCtx().accountId, currentCtx().privateKey, m.accountId, a.amount);
+      const step = await hederaTransfer(`top up ${a.agent}`, signingCtx().accountId, signingCtx().privateKey, m.accountId, a.amount);
       steps.push(step);
       // The desk's own books on HCS record the money coming in, and its status is recomputed from the new balance.
       if (m.agent === DESK_AGENT) {
@@ -328,6 +347,14 @@ function storedAction(json: unknown): Action {
 
 async function run(d: DecisionRow, p: Policy): Promise<DecisionRow> {
   const action = storedAction(d.action);
+  // A user's CFO spends from the wallet their own daily limit covers: a move that would go past it does not start.
+  const out = action.kind === "buy" || action.kind === "stake" || action.kind === "top_up" ? action.amount : 0n;
+  if (!currentCtx().isDefault && out > 0n) {
+    const room = dailyRoom(currentCtx().firm, currentCtx().accountId);
+    if (room !== null && out > room) {
+      return updateDecision(d.id, { status: "refused", error: `your daily spending limit has ${hbar(room)} HBAR left today; this move needs ${hbar(out)}` })!;
+    }
+  }
   updateDecision(d.id, { status: "running" });
   const steps: TxStep[] = [];
   try {
@@ -517,7 +544,7 @@ export function startCfoLoop() {
   const own = config.cfo.auto && cfoConfigured();
   log("info", "cfo: decision loop on", { everyMin: config.cfo.intervalMs / 60_000, autark: own, agent: CFO_AGENT });
   timer = setInterval(() => {
-    if (own) tick("auto").catch(warnTick("autark"));
+    if (own) withCtx(defaultCtx(), () => tick("auto")).catch(warnTick("autark"));
     void tickUserFirms();
   }, config.cfo.intervalMs);
   timer.unref();

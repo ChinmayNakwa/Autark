@@ -23,6 +23,7 @@ import {
 import { longZero } from "../cfo/evm.js";
 import { tokenBalance } from "../cfo/bonzo.js";
 import { quoteHbarToSauce, quoteSauceToHbar, swapHbarForSauce, swapSauceForHbar } from "../cfo/saucerswap.js";
+import { cfoSauceOf } from "../cfo/store.js";
 import { priceHistory, publishAudit, recordPrice } from "../cfo/store.js";
 import { ASSET, config } from "../config.js";
 import { firmListings } from "../firm/firm.js";
@@ -284,8 +285,11 @@ export async function sellAll(user: string, symbol: TokenSymbol = "SAUCE"): Prom
   const token = TOKENS[symbol];
   const account = requireWallet(user);
   return withWalletLock(user, async () => {
-    const held = await heldBy(user, token);
-    if (held <= 0n) throw new DcaError(`your agent wallet holds no ${symbol}`, 409);
+    // The user's CFO keeps its own SAUCE in the same wallet (what it bought to hold, or holds between moves): not savings.
+    const inWallet = await heldBy(user, token);
+    const cfoOwns = symbol === "SAUCE" ? cfoSauceOf(user) : 0n;
+    const held = inWallet > cfoOwns ? inWallet - cfoOwns : 0n;
+    if (held <= 0n) throw new DcaError(`your agent wallet holds no ${symbol} of your savings${cfoOwns > 0n ? " (the rest is your CFO's)" : ""}`, 409);
     const quote = await quoteSauceToHbar(held, longZero(token.id));
     const reason = `You sold ${(Number(held) / 10 ** token.decimals).toFixed(4)} ${symbol} for about ${fmt(quote)}.`;
     const d = addDecision({ user_address: user, account, token: symbol, kind: "sell", source: "you", amount: held.toString(), reason, status: "running" });
@@ -306,7 +310,8 @@ export async function view(user: string, symbol: TokenSymbol = "SAUCE") {
   const settings = settingsFor(user);
   const [balance, held, prices] = await Promise.all([
     account ? walletHbar(user) : Promise.resolve(null),
-    account ? heldBy(user, token) : Promise.resolve(0n),
+    // Only the user's savings: the SAUCE their CFO keeps in the same wallet is shown on the CFO card.
+    account ? heldBy(user, token).then((h) => (symbol === "SAUCE" && h > cfoSauceOf(user) ? h - cfoSauceOf(user) : symbol === "SAUCE" ? 0n : h)) : Promise.resolve(0n),
     pricesOf(token),
   ]);
   const bought = account ? spentToday(account).dca : 0n;

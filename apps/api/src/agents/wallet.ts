@@ -8,6 +8,7 @@ import { createAccountFor, operatorConfigured, transferFrom, type TransferOutcom
 import { SafePayer } from "../x402/safePayer.js";
 import { lookupAuthorization } from "../x402/chain.js";
 import { capForUser } from "../x402/userCap.js";
+import { QuotaError, returnQuota, takeQuota } from "../platform/quota.js";
 
 /** Something the signed-in user can act on (status is the HTTP code to answer with). */
 export class AgentWalletError extends Error {
@@ -85,10 +86,20 @@ export async function createAgentAccount(user: string, deps: { create?: (key: Pr
     if (!deps.create && !operatorConfigured())
       throw new AgentWalletError("this server has no HEDERA_OPERATOR_ID / HEDERA_OPERATOR_KEY, so it cannot create agent accounts yet", 503);
     const key = PrivateKey.fromStringECDSA(agentKey(user).replace(/^0x/, ""));
+    // The operator pays for the account: bounded per day across all users.
+    if (!deps.create) {
+      try {
+        takeQuota("agent_account", user);
+      } catch (err) {
+        if (err instanceof QuotaError) throw new AgentWalletError(err.message, 503);
+        throw err;
+      }
+    }
     let id: string;
     try {
       id = await (deps.create ?? createAccountFor)(key);
     } catch (err: any) {
+      if (!deps.create) returnQuota("agent_account", user);
       throw new AgentWalletError(`could not create your agent account: ${String(err?.message ?? err).slice(0, 160)}`, 502);
     }
     if (!/^0\.0\.\d+$/.test(id)) throw new AgentWalletError(`the network returned an unexpected account id (${id.slice(0, 40)})`, 502);

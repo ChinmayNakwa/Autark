@@ -27,7 +27,9 @@ import {
 import { permissionedResolverAbi } from "@autark/ens";
 import { AGENT_ROLE, AGENT_ROLE_NAME, FUNCTIONS, GRANTS, PAYEE_COIN_TYPE, WARDEN_TEXT_KEYS, grantBitmap } from "@autark/governance";
 import { Hono, type Context } from "hono";
-import { type Hex, createPublicClient, createWalletClient, encodeFunctionData, http, isAddress, keccak256, toHex } from "viem";
+import { type Hex, createPublicClient, createWalletClient, encodeFunctionData, http, isAddress, keccak256, recoverMessageAddress, toHex } from "viem";
+import { randomBytes } from "node:crypto";
+import { accountKey, isHederaAccount, verifyHederaSignature } from "../auth/hedera.js";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { z } from "zod";
@@ -39,6 +41,7 @@ import { log } from "../log.js";
 import { WardenError, decide, requestPayeeChange, textEdit } from "./account.js";
 import { type WardenCtx, withWarden } from "./ctx.js";
 import { wardenView } from "./view.js";
+import { QuotaError, takeQuota } from "../platform/quota.js";
 
 /**
  * A signed-in user's own Warden: a Bloxchain account of their own, guarding their firm's own resolver (so it can never
@@ -62,7 +65,7 @@ CREATE TABLE IF NOT EXISTS warden_firms (
 export class UserWardenError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404 | 409 | 502 | 503 = 400,
+    readonly status: 400 | 401 | 404 | 409 | 502 | 503 = 400,
   ) {
     super(message);
   }
@@ -107,6 +110,15 @@ export function startProvision(user: string): "started" | "running" | "ready" {
   if (!resolver) throw new UserWardenError("claim your firm's ENS name first: the Warden guards your own resolver", 409);
   if (rowOf(me)?.state === "ready") return "ready";
   if (running.has(me)) return "running";
+  // A first setup mints an account and pays its gas on Sepolia: bounded per day across all users. A retry is free.
+  if (!rowOf(me)) {
+    try {
+      takeQuota("warden", me);
+    } catch (err) {
+      if (err instanceof QuotaError) throw new UserWardenError(err.message, 503);
+      throw err;
+    }
+  }
   if (!rowOf(me)) db.prepare("INSERT INTO warden_firms (user_address, owner_key_enc, resolver, state, created_at) VALUES (?, ?, ?, 'provisioning', ?)").run(me, encryptSecret(generatePrivateKey()), resolver, new Date().toISOString());
   db.prepare("UPDATE warden_firms SET state = 'provisioning', error = NULL, resolver = ? WHERE user_address = ?").run(resolver, me);
   const job = provision(me)
@@ -135,7 +147,12 @@ async function provision(me: string): Promise<void> {
   const broadcaster = privateKeyToAccount(config.warden.broadcasterKey as Hex);
   const bWallet = createWalletClient({ chain: sepolia, transport, account: broadcaster });
   const agent = privateKeyToAccount(config.warden.agentKey as Hex);
-  const recovery = process.env.WARDEN_RECOVERY_KEY ? privateKeyToAccount(process.env.WARDEN_RECOVERY_KEY as Hex).address : platform.address;
+  // Recovery belongs to the user: their own sign-in wallet when it is an EVM address, never the platform by choice.
+  const recovery = isAddress(me)
+    ? (me as Hex)
+    : process.env.WARDEN_RECOVERY_KEY
+      ? privateKeyToAccount(process.env.WARDEN_RECOVERY_KEY as Hex).address
+      : platform.address;
   const wait = async (hash: Hex, what: string) => {
     const rc = await pub.waitForTransactionReceipt({ hash, timeout: 300_000 });
     if (rc.status !== "success") throw new Error(`${what} reverted`);
@@ -302,15 +319,76 @@ userWardenRoutes.post("/payee", (c) =>
   }),
 );
 
-for (const decision of ["approve", "cancel"] as const) {
-  userWardenRoutes.post(`/requests/:id/${decision}`, (c) =>
-    mine(c, async (me) => {
-      const id = BigInt(Number(c.req.param("id")) || 0);
-      return inCtx(me, async () => {
-        const out = await decide(id, decision, me.slice(0, 12));
-        await wardenView(true);
-        return out;
-      });
-    }),
-  );
+/**
+ * Approving a held request needs the user's own wallet to sign this exact request, not only their session: the owner key
+ * is held by the server, so a session alone (stolen cookie, the server itself) must not be able to both ask for a payee
+ * change and approve it. Cancelling is the safe direction and needs only the session.
+ */
+const APPROVAL_TTL_MS = 5 * 60_000;
+const approvals = new Map<string, { message: string; expires: number }>();
+const approvalKey = (me: string, id: bigint) => `${me.toLowerCase()}#${id}`;
+
+export function approvalMessage(me: string, account: string, id: bigint, nonce: string, issuedAt: string) {
+  return `Autark: I approve Warden request #${id} on account ${account} for ${me.toLowerCase()}.\nNonce: ${nonce}\nIssued at: ${issuedAt}`;
 }
+
+/** Checks a signature by the user's sign-in wallet over the approval message the server issued for this request. */
+export async function checkApproval(me: string, id: bigint, body: { signature?: unknown; signatureMap?: unknown }, now = Date.now()): Promise<void> {
+  const key = approvalKey(me, id);
+  const issued = approvals.get(key);
+  if (!issued || issued.expires < now) throw new UserWardenError("ask for an approval message first (it lasts 5 minutes)", 409);
+  let ok = false;
+  if (isHederaAccount(me)) {
+    if (typeof body.signatureMap !== "string") throw new UserWardenError("signatureMap (base64) is required for a Hedera account");
+    const k = await accountKey(me).catch(() => null);
+    ok = Boolean(k && verifyHederaSignature(issued.message, body.signatureMap, k));
+  } else {
+    if (typeof body.signature !== "string") throw new UserWardenError("signature is required: sign the approval message with your wallet");
+    try {
+      const signer = await recoverMessageAddress({ message: issued.message, signature: body.signature as Hex });
+      ok = signer.toLowerCase() === me.toLowerCase();
+    } catch {
+      ok = false;
+    }
+  }
+  if (!ok) throw new UserWardenError("the signature is not your wallet's signature on this approval", 401);
+  approvals.delete(key); // one signature, one approval
+}
+
+/** Issues the message the user's wallet must sign to approve request `id` (it replaces any earlier one for it). */
+export function issueApproval(me: string, account: string, id: bigint, now = Date.now()): string {
+  const message = approvalMessage(me, account, id, randomBytes(12).toString("hex"), new Date(now).toISOString());
+  if (approvals.size > 10_000) for (const [k, v] of approvals) if (v.expires < now) approvals.delete(k);
+  approvals.set(approvalKey(me, id), { message, expires: now + APPROVAL_TTL_MS });
+  return message;
+}
+
+userWardenRoutes.get("/requests/:id/approval", (c) =>
+  mine(c, (me) => {
+    const id = BigInt(Number(c.req.param("id")) || 0);
+    return { message: issueApproval(me, wardenCtxFor(me).account, id) };
+  }),
+);
+
+userWardenRoutes.post("/requests/:id/approve", (c) =>
+  mine(c, async (me) => {
+    const id = BigInt(Number(c.req.param("id")) || 0);
+    await checkApproval(me, id, ((await c.req.json().catch(() => ({}))) ?? {}) as { signature?: unknown; signatureMap?: unknown });
+    return inCtx(me, async () => {
+      const out = await decide(id, "approve", me.slice(0, 12));
+      await wardenView(true);
+      return out;
+    });
+  }),
+);
+
+userWardenRoutes.post("/requests/:id/cancel", (c) =>
+  mine(c, async (me) => {
+    const id = BigInt(Number(c.req.param("id")) || 0);
+    return inCtx(me, async () => {
+      const out = await decide(id, "cancel", me.slice(0, 12));
+      await wardenView(true);
+      return out;
+    });
+  }),
+);

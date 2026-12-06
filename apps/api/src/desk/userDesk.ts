@@ -16,6 +16,7 @@ import { ASSET, NETWORK } from "../config.js";
 import { deskBooks } from "./books.js";
 import { deskPrice } from "./solvency.js";
 import { publishStatus } from "./hcs.js";
+import { QuotaError, returnQuota, takeQuota } from "../platform/quota.js";
 
 /**
  * A signed-in user's own Export Desk: the same desk code as Autark's, paid into its own Hedera account (created by the
@@ -50,9 +51,20 @@ export async function createUserDesk(user: string, deps: { create?: (key: Privat
   const me = user.toLowerCase();
   const serviceId = userDeskId(me);
   let account: FleetAccount;
+  // A new desk account is paid by the operator: bounded per day across all users.
+  const fresh = !getUserDesk(me) && !deps.create;
+  if (fresh) {
+    try {
+      takeQuota("desk_account", me);
+    } catch (err) {
+      if (err instanceof QuotaError) throw new UserDeskError(err.message, 503);
+      throw err;
+    }
+  }
   try {
     account = await createFleetAccount({ serviceId, label: `desk.${handleOf(me)}`, kind: "user", owner: me, parent: null }, { create: deps.create });
   } catch (err: any) {
+    if (fresh) returnQuota("desk_account", me);
     throw new UserDeskError(`could not create your desk's account: ${String(err?.message ?? err).slice(0, 160)}`, 503);
   }
   const name = deskNameOf(account);

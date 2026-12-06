@@ -4,13 +4,15 @@ import { decidedBy, requireOperator } from "../auth/operator.js";
 import { currentUser } from "../auth/routes.js";
 import { config } from "../config.js";
 import { cfoAccount } from "./evm.js";
-import { CfoCtxError, CfoLimitError, currentCtx, disableCfoFirm, isCfoEnabled, LIMIT_CEILING, saveCfoFirm, userCtx, userLimits, withCtx, type CfoCtx } from "./ctx.js";
+import { CfoCtxError, CfoLimitError, currentCtx, defaultCtx, disableCfoFirm, isCfoEnabled, LIMIT_CEILING, saveCfoFirm, userCtx, userLimits, withCtx, type CfoCtx } from "./ctx.js";
 import { approve, armDrill, CfoError, cfoConfigured, DRILLS, gather, propose, reject, tick, type DrillKind, type Picture } from "./engine.js";
 import { DCA_MIN_SAMPLES, hbar, tinybars, type Action } from "./model.js";
 import { auditExplorerUrl, CFO_AGENT, listDecisions, pendingDecisions } from "./store.js";
 
 /** Autark's own CFO, public to read, operator-only to act. */
 export const cfoRoutes = new Hono();
+// Autark's routes act as Autark's CFO on purpose, never by falling back to it (see signingCtx).
+cfoRoutes.use("*", (_c, next) => withCtx(defaultCtx(), next));
 /** A signed-in user's own CFO at /registry/mine/cfo: every route acts only on that user's firm. */
 export const myCfoRoutes = new Hono();
 

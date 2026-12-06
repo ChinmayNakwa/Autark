@@ -33,6 +33,16 @@ export async function signInWithWallet(): Promise<string> {
   return data.address;
 }
 
+/** Asks the browser wallet to sign `message` with the signed-in address (an approval, not a sign-in). */
+export async function signWithWallet(address: string, message: string): Promise<string> {
+  if (!window.ethereum) throw new Error("No browser wallet found. Open the wallet you signed in with.");
+  const wallet = createWalletClient({ transport: custom(window.ethereum) });
+  const accounts = await wallet.requestAddresses();
+  const account = accounts.find((a) => a.toLowerCase() === address.toLowerCase());
+  if (!account) throw new Error(`Switch your wallet to ${address.slice(0, 6)}…${address.slice(-4)}, the address you signed in with.`);
+  return wallet.signMessage({ account, message });
+}
+
 export async function signOut() {
   await fetch("/auth/logout", { method: "POST" });
 }

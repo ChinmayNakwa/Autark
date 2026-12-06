@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import useSWR from "swr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { fetcher, wardenAct } from "@/lib/api";
+import { approveWardenRequest, fetcher, wardenAct } from "@/lib/api";
+import { signWithWallet } from "@/lib/wallet";
 
 interface MyWarden {
   available: boolean;
@@ -39,7 +40,7 @@ export function WardenCard({ address }: { address: string }) {
     <section className="mt-8">
       <h2 className="mb-3 text-xs uppercase tracking-widest text-muted-foreground">Your Warden</h2>
       <div className="rounded-xl border border-border bg-card/40 px-4 py-4 text-sm">
-        <p>A guarded account over your firm&apos;s own ENS name. Routine edits go through at once; a change of payee address waits here until you approve it.</p>
+        <p>A guarded account over your firm&apos;s own ENS name. Routine edits go through at once; a change of payee address waits here until you approve it with a signature from your own wallet.</p>
         {data?.error ? <p className="mt-2 text-bad">{data.error}</p> : null}
         {data && data.state !== "ready" ? (
           data.state === "provisioning" ? (
@@ -79,7 +80,7 @@ export function WardenCard({ address }: { address: string }) {
                   Waiting for you: <b>{p.operation}</b> <span className="font-mono text-xs">{p.value}</span>
                 </p>
                 <div className="mt-2 flex gap-2">
-                  <Button size="sm" disabled={busy} onClick={() => run(async () => ((await wardenAct(`/requests/${p.txId}/approve`)), "Approved"))}>
+                  <Button size="sm" disabled={busy} onClick={() => run(async () => ((await approveWardenRequest(p.txId, (m) => signWithWallet(address, m))), "Approved"))}>
                     Approve
                   </Button>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => ((await wardenAct(`/requests/${p.txId}/cancel`)), "Cancelled"))}>

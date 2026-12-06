@@ -9,8 +9,11 @@ export const RATE_LIMITS = {
   spend: 10,
   // Any other write: Sell-tab listings, agent wallet, registry.
   write: 30,
-  // Unpaid hits on the x402 endpoints (402 challenges, MCP handshakes). Paid ones carry a fresh signed authorisation each.
+  // Unpaid hits on the x402 endpoints (402 challenges, MCP handshakes).
   x402: 300,
+  // Hits that carry a payment header. Its own, wider group so a busy buyer is not cut off by challenges, but still a
+  // limit: the header is not checked here, and each one makes the seller ask the facilitator to verify it.
+  x402paid: 120,
   // Everything else; an open Run page polls about 130 times a minute.
   read: 600,
 } as const;
@@ -23,7 +26,7 @@ const READ_METHODS = new Set(["GET", "HEAD"]);
 export function rateGroup(method: string, path: string, paid: boolean): RateGroup | null {
   if (method === "OPTIONS") return null; // CORS preflight
   if (/^\/auth\/(challenge|login|nonce)$/.test(path)) return "auth";
-  if (/^\/(sellers\/|mcp$)/.test(path)) return paid ? null : "x402";
+  if (/^\/(sellers\/|mcp$)/.test(path)) return paid ? "x402paid" : "x402";
   if (method === "POST" && /^\/buyer\/(run|buy|call)$/.test(path)) return "spend";
   return READ_METHODS.has(method) ? "read" : "write";
 }

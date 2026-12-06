@@ -38,6 +38,34 @@ export function setLimits(user: string, limits: UserLimits) {
   );
 }
 
+/**
+ * HBAR the user's own CFO sent out of their wallet since `since` (buy, stake, top-up; unstake and sweep bring HBAR back).
+ * A move counts once it started: a failed one may have sent transactions before it stopped.
+ */
+export function cfoSpentSince(since: string, user: string): bigint {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT json_extract(action, '$.amount') AS amount FROM cfo_decisions
+         WHERE firm = ? AND updated_at >= ? AND json_extract(action, '$.kind') IN ('buy', 'stake', 'top_up')
+           AND (status IN ('executed', 'running') OR (status = 'failed' AND json_array_length(steps) > 0))`,
+      )
+      .all(user.toLowerCase(), since) as { amount: string | number | null }[];
+    return rows.reduce((sum, r) => sum + (r.amount === null || r.amount === "all" ? 0n : BigInt(r.amount)), 0n);
+  } catch {
+    return 0n; // the CFO's table is made when its module loads; before that no CFO has moved anything
+  }
+}
+
+/** What is left of the user's own daily limit (x402 payments, DCA buys and CFO moves together), or null with no limit. */
+export function dailyRoom(user: string, wallet: string, now = Date.now()): bigint | null {
+  const { dailyLimit } = getLimits(user);
+  if (dailyLimit === null) return null;
+  const since = new Date(now - DAY_MS).toISOString();
+  const used = spentSince(since, wallet.toLowerCase()) + dcaSpentSince(since, wallet.toLowerCase()) + cfoSpentSince(since, user);
+  return dailyLimit > used ? dailyLimit - used : 0n;
+}
+
 class UserSpendCap extends SpendCap {
   // Counts the last 24 hours and the payments in flight; it never refuses, the user's current limit is checked below.
   private day: SpendCap;
@@ -49,8 +77,8 @@ class UserSpendCap extends SpendCap {
   ) {
     const spent = (since: string, buyer?: string) => spentSince(since, buyer);
     super(config.spendCap.limit, config.spendCap.windowMs, spent, wallet.toLowerCase(), ASSET_DECIMALS);
-    // The user's own daily limit covers everything their wallet spends, DCA buys included.
-    const all = (since: string, buyer?: string) => spentSince(since, buyer) + dcaSpentSince(since, buyer);
+    // The user's own daily limit covers everything their wallet spends: payments, DCA buys and their CFO's moves.
+    const all = (since: string, buyer?: string) => spentSince(since, buyer) + dcaSpentSince(since, buyer) + cfoSpentSince(since, user);
     this.day = new SpendCap(0n, DAY_MS, all, wallet.toLowerCase(), ASSET_DECIMALS);
   }
 
