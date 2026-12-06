@@ -24,12 +24,14 @@ function Record({ k, children }: { k: string; children: React.ReactNode }) {
   );
 }
 
-const HASHSCAN = "https://hashscan.io/testnet";
+/** The HashScan network for an EVM chain id: Hedera mainnet is 295, testnet 296. */
+const HASHSCAN_NETWORK: Record<string, string> = { "295": "mainnet", "296": "testnet" };
 
 /** "eip155:296:0x8004…" -> where the agent's ERC-8004 entry can be seen. */
 function registryLink(agentRegistry: string) {
   const [, chain, address] = agentRegistry.split(":");
-  return chain === "296" ? `${HASHSCAN}/contract/${address}` : `https://sepolia.etherscan.io/address/${address}`;
+  const hedera = HASHSCAN_NETWORK[chain ?? ""];
+  return hedera ? `https://hashscan.io/${hedera}/contract/${address}` : `https://sepolia.etherscan.io/address/${address}`;
 }
 
 function Identity({ m }: { m: FleetMember }) {

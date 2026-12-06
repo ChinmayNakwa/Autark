@@ -7,7 +7,7 @@ import {
   type StatusEvent,
 } from "@autark/core";
 import { AccountId, Client, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
-import { ASSET, config } from "../config.js";
+import { ASSET, config, fleetName } from "../config.js";
 import { db } from "../db.js";
 import { operatorConfigured, parsePrivateKey } from "../hedera/operator.js";
 import { log } from "../log.js";
@@ -113,9 +113,9 @@ let sink: DeskLedgerSink | null = null;
 export const deskSink = (): DeskLedgerSink => (sink ??= new DeskLedgerSink());
 
 /** The desk's ENS name, and the agent field on every event it publishes. */
-export const DESK_AGENT = "desk.autark.eth";
+export const DESK_AGENT = fleetName("desk");
 /** Names the desk published under before: its books under those names are still its own. */
-export const DESK_FORMER_NAMES: readonly string[] = ["brief.autark.eth"];
+export const DESK_FORMER_NAMES: readonly string[] = [fleetName("brief")];
 const DESK_NAMES = new Set([DESK_AGENT, ...DESK_FORMER_NAMES]);
 
 /** Is this one of the desk's names, current or former? */

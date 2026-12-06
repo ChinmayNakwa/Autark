@@ -145,7 +145,7 @@ export const config = {
   // SELLER_PROCESSES=on runs every built-in seller as its own process (own port, own SQLite file) behind the same public URLs.
   sellerProcesses: env("SELLER_PROCESSES", "off").toLowerCase() === "on",
   sellerBasePort: Number(env("SELLER_BASE_PORT", "4100")),
-  seedAdversarial: env("SEED_ADVERSARIAL", "true") !== "false",
+  seedAdversarial: env("SEED_ADVERSARIAL", "false") === "true",
   /**
    * The server's LLM, reached through the Vercel AI SDK's OpenAI-compatible provider. Works with local Ollama
    * (http://127.0.0.1:11434), Ollama Cloud (https://ollama.com), or any OpenAI-compatible endpoint. LLM_* wins over
@@ -264,3 +264,6 @@ function ASSET_DECIMALS_RAW(): number {
   const asset = (process.env.PAYMENT_ASSET ?? "0.0.0").trim();
   return Number((process.env.PAYMENT_ASSET_DECIMALS ?? (asset === "0.0.0" ? "8" : "6")).trim());
 }
+
+/** A fleet member's ENS name: `<label>.<ENS_PARENT_NAME>`. The parent falls back to autark.eth, the fleet this repo ships with. */
+export const fleetName = (label: string): string => `${label}.${config.ens.parent || "autark.eth"}`;

@@ -3,7 +3,6 @@
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { short } from "@/lib/format";
 import { useRail } from "@/lib/use-rail";
 import { LiveTicker } from "./live-ticker";
 
@@ -20,7 +19,7 @@ function TracePanel() {
   const lines: [string, string][] = [
     ['$ npm run task -- "cheapest 5-star books, pages 1→4" 0.05', "text-foreground"],
     ["GET /sellers/shelf-scraper/scrape?page=1", "text-muted-foreground"],
-    [`402 Payment Required · 0.005 ${asset.symbol} → payTo ${short("0.0.5123456")}`, "text-info"],
+    [`402 Payment Required · 0.005 ${asset.symbol} → payTo the seller's account`, "text-info"],
     ["check price, asset, network, payTo · reserve budget", "text-muted-foreground"],
     [`→ sign the transfer (x402 exact on ${network})`, "text-muted-foreground"],
     ["← 200 OK · 20 books · PAYMENT-RESPONSE tx 0.0.…", "text-ok"],

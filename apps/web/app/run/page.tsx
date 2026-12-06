@@ -109,10 +109,9 @@ export default function RunPage() {
         <CardContent>
           {!llmUp ? (
             <p className="mb-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
-              Planner LLM is offline (Ollama not running at {info?.llm?.host ?? "http://127.0.0.1:11434"}).
-              Runs use the built-in books pipeline — pick an example about{" "}
-              <span className="font-medium">books.toscrape.com</span> (no weather/sentiment). For free-form
-              tasks, install Ollama and pull <code className="font-mono text-xs">{info?.llm?.model ?? "qwen2.5:7b"}</code>.
+              The planner is offline right now, so free-form tasks can&apos;t be planned. Runs use the built-in books
+              pipeline: pick an example about <span className="font-medium">books.toscrape.com</span> (no
+              weather/sentiment).
             </p>
           ) : null}
           <TaskForm

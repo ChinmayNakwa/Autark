@@ -4,7 +4,7 @@ import { usdcBalance } from "../agents/wallet.js";
 import { isChainService } from "../chains/store.js";
 import { canonical } from "../buyer/catalogue.js";
 import { buyFrom, Ctx, type BuyOutcome, type PayFn, type RunState } from "../buyer/purchase.js";
-import { ASSET_SYMBOL, config, fromUnits } from "../config.js";
+import { ASSET_SYMBOL, config, fleetName, fromUnits } from "../config.js";
 import { DESK_AGENT, publishLedger, publishStatus } from "../desk/hcs.js";
 import { DESK_SUB_BUDGET, evaluateSolvency, refreshAfterJob, runwayHours } from "../desk/solvency.js";
 import { searchServices, type Category, type ServiceWithReputation } from "../registry/store.js";
@@ -21,9 +21,9 @@ export const BRIEF_SUB_BUDGET = DESK_SUB_BUDGET;
 
 /** Fleet ENS names the desk prefers when hiring (handoff: find suppliers by name, not by id). */
 export const DESK_ENS_SUPPLIERS = {
-  weather: "city.autark.eth",
-  fx: "fx.autark.eth",
-  hindi: "hindi.autark.eth",
+  weather: fleetName("city"),
+  fx: fleetName("fx"),
+  hindi: fleetName("hindi"),
 } as const;
 
 /** Fallback listing ids when ENS sync is off. */

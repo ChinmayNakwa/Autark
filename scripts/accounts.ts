@@ -1,6 +1,8 @@
 /**
- * M3: create ECDSA (secp256k1) Hedera testnet accounts for buyer + sellers + desk/CFO.
- * Keys are written into .env (gitignored). Existing values are kept.
+ * Create ECDSA (secp256k1) Hedera testnet accounts for the buyer, the sellers, the desk and the CFO.
+ * Run from apps/api: `npm run accounts:new` (adds `-- --adversarial` for the four staged bad-actor sellers).
+ * Keys are written into apps/api/.env (gitignored). Existing values are kept.
+ * Each account is also written under the names the API and the ENS script read (PAYTO_*, *_PRIVATE_KEY).
  *
  * Requires HEDERA_OPERATOR_ID + HEDERA_OPERATOR_KEY (portal.hedera.com).
  * Default PAYMENT_ASSET = HBAR (0.0.0). Circle testnet USDC = 0.0.429274 (needs association).
@@ -28,7 +30,9 @@ const set = (k: string, v: string) => {
     : `${text.trimEnd()}\n${k}=${v}\n`;
 };
 
-const AGENTS: { prefix: string; label: string; fundHbar: number }[] = [
+const WITH_ADVERSARIAL = process.argv.includes("--adversarial");
+
+const AGENTS: { prefix: string; label: string; fundHbar: number; adversarial?: boolean }[] = [
   { prefix: "BUYER", label: "buyer (Scout)", fundHbar: 20 },
   { prefix: "DESK", label: "export-desk", fundHbar: 15 },
   { prefix: "FX", label: "fx-pulse", fundHbar: 5 },
@@ -37,12 +41,34 @@ const AGENTS: { prefix: string; label: string; fundHbar: number }[] = [
   { prefix: "HINDI", label: "hindi-summary", fundHbar: 5 },
   { prefix: "SENTIMENT", label: "sentiment", fundHbar: 5 },
   { prefix: "SCRAPER", label: "shelf-scraper", fundHbar: 5 },
-  { prefix: "OVERCHARGE", label: "overcharge (adversarial)", fundHbar: 2 },
-  { prefix: "WRONG_PAYTO", label: "wrong-payTo (adversarial)", fundHbar: 2 },
-  { prefix: "JUNK", label: "junk-output (adversarial)", fundHbar: 2 },
-  { prefix: "INJECTION", label: "injection (adversarial)", fundHbar: 2 },
+  { prefix: "OVERCHARGE", adversarial: true, label: "overcharge (adversarial)", fundHbar: 2 },
+  { prefix: "WRONG_PAYTO", adversarial: true, label: "wrong-payTo (adversarial)", fundHbar: 2 },
+  { prefix: "JUNK", adversarial: true, label: "junk-output (adversarial)", fundHbar: 2 },
+  { prefix: "INJECTION", adversarial: true, label: "injection (adversarial)", fundHbar: 2 },
+  { prefix: "DEFI_PULSE", label: "defi-pulse (market data)", fundHbar: 2 },
   { prefix: "CFO", label: "cfo", fundHbar: 10 },
 ];
+
+/**
+ * What the API and scripts read. Every account is written as <PREFIX>_ACCOUNT_ID and <PREFIX>_KEY, then copied to
+ * these names unless they are already set. `id` receives the account id, `key` the private key.
+ */
+const READ_AS: Record<string, { id?: string[]; key?: string[] }> = {
+  BUYER: { key: ["BUYER_PRIVATE_KEY"] },
+  DESK: { id: ["PAYTO_TRAVEL_BRIEF", "TRAVEL_BRIEF_ACCOUNT_ID"], key: ["TRAVEL_BRIEF_KEY"] },
+  FX: { id: ["PAYTO_FX_RATES"], key: ["FX_PRIVATE_KEY"] },
+  CITY: { id: ["PAYTO_CITY_INFO"], key: ["CITY_PRIVATE_KEY"] },
+  BRIEF: { key: ["BRIEF_PRIVATE_KEY"] },
+  HINDI: { id: ["PAYTO_HINDI_SUMMARY"], key: ["HINDI_PRIVATE_KEY"] },
+  SENTIMENT: { id: ["PAYTO_SENTIMENT"], key: ["SENTIMENT_PRIVATE_KEY"] },
+  SCRAPER: { id: ["PAYTO_SHELF_SCRAPER"], key: ["SCRAPER_PRIVATE_KEY"] },
+  OVERCHARGE: { id: ["PAYTO_CHEAP_SCRAPER"] },
+  WRONG_PAYTO: { id: ["PAYTO_MIRROR_SCRAPER"] },
+  JUNK: { id: ["PAYTO_JUNK_FX"] },
+  INJECTION: { id: ["PAYTO_PROMO_SCRAPER"] },
+  DEFI_PULSE: { id: ["PAYTO_DEFI_PULSE"] },
+  CFO: { key: ["CFO_PRIVATE_KEY"] },
+};
 
 const operatorId = process.env.HEDERA_OPERATOR_ID || get("HEDERA_OPERATOR_ID");
 const operatorKeyRaw = process.env.HEDERA_OPERATOR_KEY || get("HEDERA_OPERATOR_KEY");
@@ -52,9 +78,9 @@ if (!operatorId || !operatorKeyRaw) {
 }
 
 const paymentAsset = process.env.PAYMENT_ASSET || get("PAYMENT_ASSET") || "0.0.0";
-const paymentDecimals = paymentAsset === "0.0.0" ? "8" : get("PAYMENT_DECIMALS") || "6";
+const paymentDecimals = paymentAsset === "0.0.0" ? "8" : get("PAYMENT_ASSET_DECIMALS") || "6";
 set("PAYMENT_ASSET", paymentAsset);
-set("PAYMENT_DECIMALS", paymentDecimals);
+set("PAYMENT_ASSET_DECIMALS", paymentDecimals);
 set("HEDERA_NETWORK", get("HEDERA_NETWORK") || "testnet");
 
 const client = Client.forTestnet();
@@ -122,7 +148,10 @@ async function maybeAssociate(accountId: string, key: PrivateKey) {
 }
 
 for (const agent of AGENTS) {
+  if (agent.adversarial && !WITH_ADVERSARIAL) continue;
   const { accountId, key } = await ensureAccount(agent.prefix, agent.fundHbar);
+  for (const k of READ_AS[agent.prefix]?.id ?? []) if (!get(k)) set(k, accountId);
+  for (const k of READ_AS[agent.prefix]?.key ?? []) if (!get(k)) set(k, get(`${agent.prefix}_KEY`));
   await maybeAssociate(accountId, key);
   const row = rows.find((r) => r.accountId === accountId);
   if (row) row.label = agent.label;
@@ -145,4 +174,4 @@ for (const r of rows) {
 }
 console.log("\nFund more HBAR if needed: https://portal.hedera.com");
 console.log("Explorer: https://hashscan.io/testnet");
-console.log("Next: pnpm balances");
+console.log("Next: npm run balances (from the repo root, if present), then fund the accounts that need more.");

@@ -1,5 +1,5 @@
 import { AccountId, Client, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
-import { config } from "../config.js";
+import { config, fleetName } from "../config.js";
 import { db } from "../db.js";
 import { operatorConfigured, parsePrivateKey } from "../hedera/operator.js";
 import { log } from "../log.js";
@@ -185,7 +185,7 @@ export function setState(key: string, value: string) {
 // HCS audit topic
 // ---------------------------------------------------------------------------------------------------------------------
 
-export const CFO_AGENT = "cfo.autark.eth";
+export const CFO_AGENT = fleetName("cfo");
 
 let client: Client | null = null;
 function auditClient(): Client | null {

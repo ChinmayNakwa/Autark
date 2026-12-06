@@ -1,0 +1,117 @@
+# Render blueprint for the Autark API (apps/api). The web app (apps/web) goes on Vercel with root directory apps/web.
+# Secrets are never written here: every `sync: false` value is typed into the Render dashboard once.
+# The API keeps SQLite on a persistent disk, so it needs a paid instance (free instances have no disk).
+services:
+  - type: web
+    name: autark-api
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm run serve -w @autark/api
+    healthCheckPath: /healthz
+    disk:
+      name: autark-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DB_PATH
+        value: /var/data/autark.db
+      - key: SEED_ADVERSARIAL
+        value: "false"
+      - key: PAYMENT_NETWORK
+        value: hedera:testnet
+      - key: HEDERA_NETWORK
+        value: testnet
+      - key: ENS_PARENT_NAME
+        value: autark.eth
+      # The API's own public address, e.g. https://autark-api.onrender.com. Listings, 402 resources and ENS endpoint
+      # records are built from it.
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: ENS_ENDPOINT_BASE
+        sync: false
+      # The Vercel site's origin, e.g. https://autark.vercel.app (several allowed, comma separated).
+      - key: SITE_ORIGINS
+        sync: false
+      # Must equal PROXY_SECRET on Vercel, so the API trusts the web app's visitor-IP header.
+      - key: PROXY_SECRET
+        sync: false
+      # 64 hex chars. Encrypts stored keys. Never change it once data exists.
+      - key: SECRETS_KEY
+        sync: false
+      - key: OWNER_WALLETS
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: BUYER_TOKEN
+        sync: false
+      # Hedera (testnet, ECDSA keys)
+      - key: HEDERA_OPERATOR_ID
+        sync: false
+      - key: HEDERA_OPERATOR_KEY
+        sync: false
+      - key: BUYER_ACCOUNT_ID
+        sync: false
+      - key: BUYER_PRIVATE_KEY
+        sync: false
+      - key: PAYTO_SHELF_SCRAPER
+        sync: false
+      - key: PAYTO_FX_RATES
+        sync: false
+      - key: PAYTO_HINDI_SUMMARY
+        sync: false
+      - key: PAYTO_CITY_INFO
+        sync: false
+      - key: PAYTO_SENTIMENT
+        sync: false
+      - key: PAYTO_TRAVEL_BRIEF
+        sync: false
+      - key: PAYTO_DEFI_PULSE
+        sync: false
+      - key: TRAVEL_BRIEF_ACCOUNT_ID
+        sync: false
+      - key: TRAVEL_BRIEF_KEY
+        sync: false
+      - key: BRIEF_ACCOUNT_ID
+        sync: false
+      - key: BRIEF_PRIVATE_KEY
+        sync: false
+      - key: FX_PRIVATE_KEY
+        sync: false
+      - key: CITY_PRIVATE_KEY
+        sync: false
+      - key: SENTIMENT_PRIVATE_KEY
+        sync: false
+      - key: SCRAPER_PRIVATE_KEY
+        sync: false
+      - key: HINDI_PRIVATE_KEY
+        sync: false
+      - key: HCS_LEDGER_TOPIC
+        sync: false
+      - key: CFO_ACCOUNT_ID
+        sync: false
+      - key: CFO_PRIVATE_KEY
+        sync: false
+      - key: CFO_AUDIT_TOPIC
+        sync: false
+      # ENS and the Bloxchain Warden (Sepolia)
+      - key: ENS_ADMIN_KEY
+        sync: false
+      - key: ENS_RESOLVER
+        sync: false
+      - key: WARDEN_ACCOUNT
+        sync: false
+      - key: WARDEN_BROADCASTER_KEY
+        sync: false
+      - key: WARDEN_AGENT_KEY
+        sync: false
+      # The server's planner / hosted-agent model (any OpenAI-compatible endpoint)
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false

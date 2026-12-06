@@ -31,7 +31,7 @@ export default function FleetPage() {
         title="Agent fleet"
         description={
           <>
-            Our sellers each hold a name under <span className="font-mono text-foreground">{data?.parent ?? "autark.eth"}</span>.
+            Our sellers each hold a name under <span className="font-mono text-foreground">{data?.parent ?? "…"}</span>.
             The name decides who gets paid: its records give the Hedera account, the price and the endpoint, the marketplace
             listing follows them, and every payment to a fleet member is checked against the name first. The account paid
             must have signed its own consent to the name (ENSIP-28), so a name pointed at an account that never agreed is

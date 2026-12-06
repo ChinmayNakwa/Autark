@@ -25,7 +25,10 @@
     "e2e:prize": "tsx scripts/e2e-prize.ts",
     "desk-demo": "tsx scripts/desk-demo.ts",
     "blox:mint": "npm run mint -w @autark/governance",
-    "blox:demo": "npm run demo -w @autark/governance"
+    "blox:demo": "npm run demo -w @autark/governance",
+    "blox:ens:setup": "npm run warden:setup -w @autark/api",
+    "blox:ens:demo": "npm run warden:demo -w @autark/api --",
+    "accounts:new": "npm run accounts:new -w @autark/api"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

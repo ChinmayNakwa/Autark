@@ -222,7 +222,7 @@ function Header({ data }: { data?: CfoView }) {
             <AddrLink address={data?.accountId} />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="font-mono text-foreground">{data?.agent ?? "cfo.autark.eth"}</span>
+            <span className="font-mono text-foreground">{data?.agent ?? "…"}</span>
             <span>·</span>
             <span>{data ? (data.auto ? `decides every ${data.intervalMin} min` : "decides when asked") : ""}</span>
           </div>

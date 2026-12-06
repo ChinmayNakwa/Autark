@@ -58,7 +58,7 @@ const STEPS: Step[] = [
     wire: [
       ["402 Payment Required", "text-info"],
       ["PAYMENT-REQUIRED  0.005 {asset} · Hedera", "text-foreground"],
-      ["network hedera:testnet · payTo 0.0.5123456", "text-muted-foreground"],
+      ["network hedera:testnet · payTo the seller\u2019s account", "text-muted-foreground"],
     ],
   },
   {

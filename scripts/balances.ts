@@ -58,7 +58,7 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
 for (const prefix of prefixes) {
   const id = process.env[`${prefix}_ACCOUNT_ID`];
   if (!id) {
-    console.log(`  ${prefix.padEnd(14)} (missing — run pnpm accounts:new)`);
+    console.log(`  ${prefix.padEnd(14)} (missing — run npm run accounts:new)`);
     continue;
   }
   try {
