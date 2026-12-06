@@ -2,6 +2,7 @@ import { createPublicClient, createWalletClient, http, type Address, type Hex, t
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { hederaTestnet } from "viem/chains";
 import { config } from "../config.js";
+import { currentCtx } from "./ctx.js";
 
 /**
  * EVM access to Hedera (testnet) through the JSON-RPC relay, for the CFO's DeFi venues (Bonzo, SaucerSwap).
@@ -27,18 +28,22 @@ export function publicClient(): PublicClient {
   return pub;
 }
 
-/** The CFO's own key (CFO_PRIVATE_KEY, ECDSA hex). Never logged; only its address leaves this module. */
+/** The current CFO's key (Autark's CFO_PRIVATE_KEY, or a user's agent wallet key), ECDSA hex. Never logged; only its address leaves this module. */
 export function cfoAccount(): PrivateKeyAccount {
-  const raw = config.cfo.privateKey;
-  if (!raw) throw new Error("this server has no CFO_PRIVATE_KEY");
-  const hex = (raw.startsWith("0x") ? raw : `0x${raw}`) as Hex;
-  return privateKeyToAccount(hex);
+  const raw = currentCtx().privateKey;
+  if (!raw || raw === "0x") throw new Error("this server has no CFO_PRIVATE_KEY");
+  return privateKeyToAccount(raw as Hex);
 }
 
-let wallet: WalletClient | null = null;
+const wallets = new Map<string, WalletClient>();
 export function cfoWallet(): WalletClient {
-  wallet ??= createWalletClient({ account: cfoAccount(), chain: hederaTestnet, transport: http(config.hedera.jsonRpcUrl, { timeout: 60_000 }) });
-  return wallet;
+  const key = currentCtx().firm;
+  let w = wallets.get(key);
+  if (!w) {
+    w = createWalletClient({ account: cfoAccount(), chain: hederaTestnet, transport: http(config.hedera.jsonRpcUrl, { timeout: 60_000 }) });
+    wallets.set(key, w);
+  }
+  return w;
 }
 
 /** Who signs and pays for a contract call: the CFO, or a user's agent wallet. */

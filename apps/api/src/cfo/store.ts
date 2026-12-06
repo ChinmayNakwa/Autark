@@ -3,6 +3,7 @@ import { config, fleetName } from "../config.js";
 import { db } from "../db.js";
 import { operatorConfigured, parsePrivateKey } from "../hedera/operator.js";
 import { log } from "../log.js";
+import { currentCtx } from "./ctx.js";
 import type { PriceSample } from "./model.js";
 
 /**
@@ -34,6 +35,13 @@ CREATE TABLE IF NOT EXISTS cfo_state (
   value TEXT NOT NULL
 );
 `);
+// Per-firm CFOs: "" is Autark's own. Existing rows belong to it.
+if (!(db.prepare("PRAGMA table_info(cfo_decisions)").all() as { name: string }[]).some((c) => c.name === "firm")) {
+  db.exec("ALTER TABLE cfo_decisions ADD COLUMN firm TEXT NOT NULL DEFAULT ''");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_cfo_decisions_firm ON cfo_decisions (firm, id)");
+
+const firmNow = () => currentCtx().firm;
 
 /**
  * executed: money moved. held: the decision was to hold. refused: a guardrail stopped it. pending: waits for a human.
@@ -73,8 +81,8 @@ export function insertDecision(d: Omit<DecisionRow, "id" | "hcs_tx_id" | "hcs_se
   const now = new Date().toISOString();
   const info = db
     .prepare(
-      `INSERT INTO cfo_decisions (ts, trigger, source, action, reason, verdict, status, inputs, steps, error, updated_at)
-       VALUES (@ts, @trigger, @source, @action, @reason, @verdict, @status, @inputs, @steps, @error, @now)`,
+      `INSERT INTO cfo_decisions (ts, trigger, source, action, reason, verdict, status, inputs, steps, error, updated_at, firm)
+       VALUES (@ts, @trigger, @source, @action, @reason, @verdict, @status, @inputs, @steps, @error, @now, @firm)`,
     )
     .run({
       ...d,
@@ -83,6 +91,7 @@ export function insertDecision(d: Omit<DecisionRow, "id" | "hcs_tx_id" | "hcs_se
       inputs: JSON.stringify(d.inputs),
       steps: JSON.stringify(d.steps),
       now,
+      firm: firmNow(),
     });
   return getDecision(Number(info.lastInsertRowid))!;
 }
@@ -107,17 +116,18 @@ export function updateDecision(id: number, patch: Partial<Pick<DecisionRow, "sta
   return getDecision(id);
 }
 
+/** Only the current firm's own decisions: one firm can never read or act on another's by id. */
 export function getDecision(id: number): DecisionRow | null {
-  const r = db.prepare("SELECT * FROM cfo_decisions WHERE id = ?").get(id);
+  const r = db.prepare("SELECT * FROM cfo_decisions WHERE id = ? AND firm = ?").get(id, firmNow());
   return r ? parse(r) : null;
 }
 
 export function listDecisions(limit = 50): DecisionRow[] {
-  return (db.prepare("SELECT * FROM cfo_decisions ORDER BY id DESC LIMIT ?").all(limit) as any[]).map(parse);
+  return (db.prepare("SELECT * FROM cfo_decisions WHERE firm = ? ORDER BY id DESC LIMIT ?").all(firmNow(), limit) as any[]).map(parse);
 }
 
 export function pendingDecisions(): DecisionRow[] {
-  return (db.prepare("SELECT * FROM cfo_decisions WHERE status = 'pending' ORDER BY id ASC").all() as any[]).map(parse);
+  return (db.prepare("SELECT * FROM cfo_decisions WHERE status = 'pending' AND firm = ? ORDER BY id ASC").all(firmNow()) as any[]).map(parse);
 }
 
 /**
@@ -128,9 +138,9 @@ export function lastMoveMs(): number | null {
   const r = db
     .prepare(
       `SELECT MAX(updated_at) AS at FROM cfo_decisions
-       WHERE json_extract(action, '$.kind') != 'hold' AND (status = 'executed' OR (status = 'failed' AND json_array_length(steps) > 0))`,
+       WHERE firm = ? AND json_extract(action, '$.kind') != 'hold' AND (status = 'executed' OR (status = 'failed' AND json_array_length(steps) > 0))`,
     )
-    .get() as { at: string | null } | undefined;
+    .get(firmNow()) as { at: string | null } | undefined;
   return r?.at ? Date.parse(r.at) : null;
 }
 
@@ -139,9 +149,9 @@ export function boughtSince(sinceMs: number): bigint {
   const rows = db
     .prepare(
       `SELECT json_extract(action, '$.amount') AS amount FROM cfo_decisions
-       WHERE json_extract(action, '$.kind') = 'buy' AND updated_at >= ? AND (status IN ('executed', 'running') OR (status = 'failed' AND json_array_length(steps) > 0))`,
+       WHERE firm = ? AND json_extract(action, '$.kind') = 'buy' AND updated_at >= ? AND (status IN ('executed', 'running') OR (status = 'failed' AND json_array_length(steps) > 0))`,
     )
-    .all(new Date(sinceMs).toISOString()) as { amount: string }[];
+    .all(firmNow(), new Date(sinceMs).toISOString()) as { amount: string }[];
   return rows.reduce((sum, r) => sum + BigInt(r.amount), 0n);
 }
 
@@ -168,17 +178,20 @@ export function recordPrice(price: number, nowMs = Date.now(), key = "sauce_hist
 /** Moves left "running" by a crash or restart: marked failed so they are not mistaken for live ones. Returns their ids. */
 export function failInterrupted(): number[] {
   const rows = db.prepare("SELECT id FROM cfo_decisions WHERE status = 'running'").all() as { id: number }[];
-  for (const r of rows) updateDecision(r.id, { status: "failed", error: "interrupted by a server restart; check its transactions on HashScan" });
+  const stop = db.prepare("UPDATE cfo_decisions SET status = 'failed', error = ?, updated_at = ? WHERE id = ?");
+  for (const r of rows) stop.run("interrupted by a server restart; check its transactions on HashScan", new Date().toISOString(), r.id);
   return rows.map((r) => r.id);
 }
 
+const stateKey = (key: string) => (firmNow() ? `${firmNow()}:${key}` : key);
+
 export function getState(key: string): string | null {
-  const r = db.prepare("SELECT value FROM cfo_state WHERE key = ?").get(key) as { value: string } | undefined;
+  const r = db.prepare("SELECT value FROM cfo_state WHERE key = ?").get(stateKey(key)) as { value: string } | undefined;
   return r?.value ?? null;
 }
 
 export function setState(key: string, value: string) {
-  db.prepare("INSERT INTO cfo_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+  db.prepare("INSERT INTO cfo_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(stateKey(key), value);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -186,6 +199,7 @@ export function setState(key: string, value: string) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 export const CFO_AGENT = fleetName("cfo");
+const agentNow = () => (firmNow() ? currentCtx().agent : CFO_AGENT);
 
 let client: Client | null = null;
 function auditClient(): Client | null {
@@ -201,7 +215,7 @@ export function auditMessage(d: DecisionRow): Record<string, unknown> {
   return {
     v: 1,
     ts: d.updated_at,
-    agent: CFO_AGENT,
+    agent: agentNow(),
     kind: "decision",
     id: d.id,
     trigger: d.trigger,

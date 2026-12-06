@@ -5,6 +5,10 @@ import useSWR from "swr";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SignInButtons } from "@/components/auth/sign-in-buttons";
 import { ActivityLog } from "@/components/firm/activity-log";
+import { CfoCard } from "@/components/firm/cfo-card";
+import { FleetCard } from "@/components/firm/fleet-card";
+import { DeskCard } from "@/components/firm/desk-card";
+import { WardenCard } from "@/components/firm/warden-card";
 import { DcaCard } from "@/components/firm/dca-card";
 import { EnsCard } from "@/components/firm/ens-card";
 import { ProfileCard } from "@/components/firm/profile-card";
@@ -138,6 +142,10 @@ function Tab({ tab, data, address, refresh }: { tab: FirmTab; data: Firm; addres
             .
           </p>
           <LimitsCard limits={data.limits} onSaved={refresh} />
+          <FleetCard address={address} />
+          <DeskCard address={address} />
+          <CfoCard address={address} />
+          <WardenCard address={address} />
           <DcaCard address={address} />
         </>
       );

@@ -16,6 +16,10 @@ import { collectSales, sellerPorts } from "../sellers/supervisor.js";
 import { firmFor } from "../firm/firm.js";
 import { listActivity, logActivity, pendingProposals, refreshProposals } from "../firm/proposals.js";
 import { dcaRoutes } from "../dca/routes.js";
+import { userWardenRoutes } from "../warden/userWarden.js";
+import { userDeskRoutes } from "../desk/userDesk.js";
+import { myCfoRoutes } from "../cfo/routes.js";
+import { fleetView as myFleetView } from "../firm/fleet.js";
 import { firmRoutes } from "../firm/routes.js";
 import { ensNameRoutes, firmsRoutes, profileRoutes } from "../firm/profile.js";
 import { setLimits } from "../x402/userCap.js";
@@ -214,6 +218,14 @@ registry.put("/mine/firm/limits", bodyLimit({ maxSize: 1024, onError: (c) => c.j
 
 registry.route("/mine/firm", firmRoutes);
 registry.route("/mine/dca", dcaRoutes);
+registry.route("/mine/cfo", myCfoRoutes);
+registry.route("/mine/desk", userDeskRoutes);
+registry.route("/mine/warden", userWardenRoutes);
+registry.get("/mine/fleet", async (c) => {
+  const me = currentUser(c);
+  if (!me) return c.json({ error: "sign in with your wallet first" }, 401);
+  return c.json(await myFleetView(me));
+});
 registry.route("/mine/profile", profileRoutes);
 registry.route("/mine/ens", ensNameRoutes);
 registry.route("/firms", firmsRoutes);

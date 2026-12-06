@@ -23,8 +23,14 @@ CREATE TABLE IF NOT EXISTS fleet_accounts (
   created_at TEXT NOT NULL
 );
 `);
+try {
+  db.exec("ALTER TABLE fleet_accounts ADD COLUMN owner TEXT");
+} catch {
+  /* already there */
+}
 
-export type FleetAccountKind = "child" | "standby";
+/** "user": a signed-in user's own desk, owned by their address. */
+export type FleetAccountKind = "child" | "standby" | "user";
 
 export interface FleetAccount {
   serviceId: string;
@@ -33,17 +39,20 @@ export interface FleetAccount {
   kind: FleetAccountKind;
   /** For a child: the ENS name of the agent that spawned it. */
   parent: string | null;
+  /** For a user's desk: their lower-case address. */
+  owner: string | null;
   accountId: string;
   evm: string;
   createdAt: string;
 }
 
-type Row = { service_id: string; label: string; kind: FleetAccountKind; parent: string | null; account_id: string; evm: string; key_enc: string; created_at: string };
+type Row = { service_id: string; label: string; kind: FleetAccountKind; parent: string | null; owner: string | null; account_id: string; evm: string; key_enc: string; created_at: string };
 const toAccount = (r: Row): FleetAccount => ({
   serviceId: r.service_id,
   label: r.label,
   kind: r.kind,
   parent: r.parent,
+  owner: r.owner ?? null,
   accountId: r.account_id,
   evm: r.evm,
   createdAt: r.created_at,
@@ -80,7 +89,7 @@ export interface CreateDeps {
  * already has one, that one is returned: an account is never replaced, since its key is the only way to its funds.
  */
 export async function createFleetAccount(
-  a: { serviceId: string; label: string; kind: FleetAccountKind; parent?: string | null },
+  a: { serviceId: string; label: string; kind: FleetAccountKind; parent?: string | null; owner?: string | null },
   deps: CreateDeps = {},
 ): Promise<FleetAccount> {
   const existing = getFleetAccount(a.serviceId);
@@ -91,8 +100,8 @@ export async function createFleetAccount(
   const evm = privateKeyToAccount(hex).address.toLowerCase();
   const accountId = await (deps.create ?? createAccountFor)(PrivateKey.fromStringECDSA(hex.slice(2)));
   db.prepare(
-    "INSERT INTO fleet_accounts (service_id, label, kind, parent, account_id, evm, key_enc, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(a.serviceId, a.label, a.kind, a.parent ?? null, accountId, evm, encryptSecret(hex), new Date().toISOString());
+    "INSERT INTO fleet_accounts (service_id, label, kind, parent, owner, account_id, evm, key_enc, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(a.serviceId, a.label, a.kind, a.parent ?? null, a.owner ?? null, accountId, evm, encryptSecret(hex), new Date().toISOString());
   return getFleetAccount(a.serviceId)!;
 }
 

@@ -202,3 +202,12 @@ export interface FirmEns {
 }
 export const claimFirmEns = () => send<FirmEns>("POST", "/registry/mine/ens/claim", {});
 export const refreshFirmEns = () => send<{ name: string; tx: string }>("POST", "/registry/mine/ens/refresh", {});
+
+export const saveMyCfo = (body: { maxMoveHbar?: number; approveAboveHbar?: number; gasReserveHbar?: number; auto?: boolean }) =>
+  send<{ ok: true }>("PUT", "/registry/mine/cfo/settings", body);
+export const myCfoAct = (path: string, body?: unknown) => send<{ status?: string; reason?: string; error?: string | null }>("POST", `/registry/mine/cfo${path}`, body);
+
+export const createMyDesk = () => send<unknown>("POST", "/registry/mine/desk");
+export const fundMyDesk = (amount: number) => send<{ tx: string; url: string | null }>("POST", "/registry/mine/desk/fund", { amount });
+
+export const wardenAct = (path: string, body?: unknown) => send<{ result?: string; hash?: string }>("POST", `/registry/mine/warden${path}`, body);

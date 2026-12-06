@@ -1,12 +1,16 @@
 import { BudgetLedger, type AgentStatus } from "@autark/core";
 import { deskBooks } from "../desk/books.js";
-import { Mutex } from "async-mutex";
 import { EXPLORER_TX, config } from "../config.js";
 import { usdcBalance } from "../agents/wallet.js";
 import { asDesk, DESK_AGENT, isDeskName, publishLedger, publishStatus } from "../desk/hcs.js";
 import { refreshAfterJob } from "../desk/solvency.js";
 import { parsePrivateKey, transferFrom } from "../hedera/operator.js";
 import { log } from "../log.js";
+import { getUserDesk } from "../desk/userDesk.js";
+import { deskNameOf } from "../fleet/childDesk.js";
+import { fleetKey } from "../fleet/accounts.js";
+import { withWalletLock } from "../agents/wallet.js";
+import { autoFirms, currentCtx, lockFor, userCtx, withCtx } from "./ctx.js";
 import { getService } from "../registry/store.js";
 import { capForWallet } from "../x402/spendCap.js";
 import { SafePayer } from "../x402/safePayer.js";
@@ -61,17 +65,18 @@ import {
  * One tick at a time (a mutex), and every outcome is logged and published.
  */
 
-const mutex = new Mutex();
 const PENDING_TTL_MS = 30 * 60_000;
 
-export const cfoConfigured = () => Boolean(config.cfo.accountId && config.cfo.privateKey);
+/** Autark's own CFO needs its env account; a user's context only exists once it has an account and key. */
+export const cfoConfigured = () => Boolean(currentCtx().accountId && currentCtx().privateKey && currentCtx().privateKey !== "0x");
 
 export function policyFromConfig(): Policy {
   const c = config.cfo;
+  const l = currentCtx().limits;
   return {
-    maxMove: tinybars(c.maxMoveHbar),
-    approveAbove: tinybars(c.approveAboveHbar),
-    gasReserve: tinybars(c.gasReserveHbar),
+    maxMove: tinybars(l.maxMoveHbar),
+    approveAbove: tinybars(l.approveAboveHbar),
+    gasReserve: tinybars(l.gasReserveHbar),
     minRunwayHours: c.minRunwayHours,
     targetRunwayHours: c.targetRunwayHours,
     minTopUp: tinybars(Number(process.env.CFO_MIN_TOP_UP_HBAR ?? "1")),
@@ -91,6 +96,11 @@ export function policyFromConfig(): Policy {
 
 /** The agents the CFO funds: today the Export Desk, the fleet member that spends. */
 export function fleet(): { agent: string; accountId: string; key: string }[] {
+  // A user's CFO funds the user's own desk, if they have one.
+  if (!currentCtx().isDefault) {
+    const d = getUserDesk(currentCtx().firm);
+    return d ? [{ agent: deskNameOf(d), accountId: d.accountId, key: fleetKey(d.serviceId) }] : [];
+  }
   const desk = config.payTo.travelBrief || config.travelBriefAccountId;
   return desk ? [{ agent: DESK_AGENT, accountId: desk, key: config.travelBriefKey }] : [];
 }
@@ -126,11 +136,12 @@ export type DataReceipt =
   | { source: "x402"; service: string; paidTinybars: string; txHash: string | null; explorer: string | null }
   | { source: "direct"; reason: string };
 
-let pulsePayer: SafePayer | null = null;
+let pulsePayer: SafePayer | null = null; // Autark's CFO only
 
 export async function buyMarket(): Promise<{ market: MarketSnapshot; receipt: DataReceipt }> {
   const direct = async (reason: string) => ({ market: await readMarket(), receipt: { source: "direct" as const, reason } });
   if (process.env.CFO_BUY_DATA === "0") return direct("CFO_BUY_DATA=0");
+  if (!currentCtx().isDefault) return direct("read directly (only Autark's CFO buys data over x402)");
   const svc = getService(PULSE_ID);
   if (!svc) return direct(`${PULSE_ID} is not listed`);
   try {
@@ -173,10 +184,11 @@ export async function gather(opts: { drill?: DrillKind | null; buy?: boolean } =
   const policy = policyFromConfig();
   const now = Date.now();
   const members = fleet();
+  const noBooks = members.length === 0 && !currentCtx().isDefault;
   const [bought, positions, ledger, balances] = await Promise.all([
     opts.buy ? buyMarket() : readMarket().then((market) => ({ market, receipt: { source: "direct" as const, reason: "overview (not a decision)" } })),
     readPositions(),
-    readLedger({ sinceMs: now - 7 * 24 * 3_600_000 }),
+    noBooks ? Promise.resolve({ events: [], untrusted: 0, source: "local" as const, topic: null, lastSequence: null }) : readLedger({ sinceMs: now - 7 * 24 * 3_600_000 }),
     Promise.all(members.map((m) => usdcBalance(m.accountId).catch(() => 0n))),
   ]);
   const last = { ratio: numberState("xsauce_ratio_high"), v2: numberState("sauce_v2_last") };
@@ -270,22 +282,25 @@ export async function execute(a: Action, p: Policy, decisionId: number, steps: T
     case "top_up": {
       const m = fleet().find((x) => x.agent === a.agent);
       if (!m) throw new Error(`unknown agent ${a.agent}`);
-      const step = await hederaTransfer(`top up ${a.agent}`, config.cfo.accountId, config.cfo.privateKey, m.accountId, a.amount);
+      const step = await hederaTransfer(`top up ${a.agent}`, currentCtx().accountId, currentCtx().privateKey, m.accountId, a.amount);
       steps.push(step);
       // The desk's own books on HCS record the money coming in, and its status is recomputed from the new balance.
       if (m.agent === DESK_AGENT) {
-        await publishLedger({ agent: DESK_AGENT, kind: "transfer", amountUnits: a.amount.toString(), counterparty: config.cfo.accountId, txId: step.hash, jobId: `cfo-${decisionId}` }).catch(() => {});
+        await publishLedger({ agent: DESK_AGENT, kind: "transfer", amountUnits: a.amount.toString(), counterparty: currentCtx().accountId, txId: step.hash, jobId: `cfo-${decisionId}` }).catch(() => {});
         await republishDeskStatus().catch(() => {});
+      } else if (!currentCtx().isDefault) {
+        // A user's desk reopens once its new balance covers a job again.
+        refreshAfterJob(await usdcBalance(m.accountId), undefined, m.agent);
       }
       return steps;
     }
     case "sweep": {
       const m = fleet().find((x) => x.agent === a.agent);
       if (!m?.key) throw new Error(`no key for ${a.agent}`);
-      const step = await hederaTransfer(`sweep ${a.agent}`, m.accountId, m.key, config.cfo.accountId, a.amount);
+      const step = await hederaTransfer(`sweep ${a.agent}`, m.accountId, m.key, currentCtx().accountId, a.amount);
       steps.push(step);
       if (m.agent === DESK_AGENT) {
-        await publishLedger({ agent: DESK_AGENT, kind: "transfer", amountUnits: (-a.amount).toString(), counterparty: config.cfo.accountId, txId: step.hash, jobId: `cfo-${decisionId}` }).catch(() => {});
+        await publishLedger({ agent: DESK_AGENT, kind: "transfer", amountUnits: (-a.amount).toString(), counterparty: currentCtx().accountId, txId: step.hash, jobId: `cfo-${decisionId}` }).catch(() => {});
       }
       return steps;
     }
@@ -316,7 +331,10 @@ async function run(d: DecisionRow, p: Policy): Promise<DecisionRow> {
   updateDecision(d.id, { status: "running" });
   const steps: TxStep[] = [];
   try {
-    await execute(action, p, d.id, steps);
+    // A user's CFO signs with their agent wallet, which their DCA and runs also use: one signer at a time, or nonces collide.
+    const exec = () => execute(action, p, d.id, steps);
+    if (currentCtx().isDefault) await exec();
+    else await withWalletLock(currentCtx().firm, exec);
     return updateDecision(d.id, { status: "executed", steps })!;
   } catch (err: any) {
     if (err instanceof TxRevertedError) steps.push(err.txStep);
@@ -361,9 +379,9 @@ function expireStale() {
 }
 
 export async function tick(trigger: "manual" | "auto" | "drill" = "manual"): Promise<DecisionRow> {
-  return mutex.runExclusive(async () => {
+  return lockFor(currentCtx().firm).runExclusive(async () => {
     expireStale();
-    const drill = armed;
+    const drill = currentCtx().isDefault ? armed : null;
     armed = null;
     const pic = await gather({ drill, buy: true });
     const baseline = ruleDecision({ book: pic.book, policy: pic.policy, xsauce: pic.xsauce, apyPct: pic.market.stakingApyPct });
@@ -388,7 +406,7 @@ export async function tick(trigger: "manual" | "auto" | "drill" = "manual"): Pro
 
 /** A proposal made by a person (admin), put through exactly the same guardrails. */
 export async function propose(action: Action, reason: string, by: string): Promise<DecisionRow> {
-  return mutex.runExclusive(async () => {
+  return lockFor(currentCtx().firm).runExclusive(async () => {
     const pic = await gather({ buy: true });
     const baseline = ruleDecision({ book: pic.book, policy: pic.policy, xsauce: pic.xsauce, apyPct: pic.market.stakingApyPct });
     return decide({ action, reason: `${reason} (proposed by ${by})` }, "manual", "manual", pic, baseline);
@@ -424,7 +442,7 @@ async function decide(proposal: Proposal, source: string, trigger: string, pic: 
 
 /** A human approves a pending move. The guardrails run again on fresh data: prices may have moved while it waited. */
 export async function approve(id: number, by: string): Promise<DecisionRow> {
-  return mutex.runExclusive(async () => {
+  return lockFor(currentCtx().firm).runExclusive(async () => {
     const d = getDecision(id);
     if (!d) throw new CfoError("no such decision", 404);
     if (d.status !== "pending") throw new CfoError(`decision ${id} is ${d.status}, not pending`, 409);
@@ -451,7 +469,7 @@ export async function approve(id: number, by: string): Promise<DecisionRow> {
 
 export async function reject(id: number, by: string): Promise<DecisionRow> {
   // Under the same lock as approve, so a reject and an approve of one move cannot both go through.
-  return mutex.runExclusive(async () => {
+  return lockFor(currentCtx().firm).runExclusive(async () => {
     const d = getDecision(id);
     if (!d) throw new CfoError("no such decision", 404);
     if (d.status !== "pending") throw new CfoError(`decision ${id} is ${d.status}, not pending`, 409);
@@ -469,14 +487,38 @@ export class CfoError extends Error {
 }
 
 let timer: NodeJS.Timeout | null = null;
-/** Called once by the server at start: clears moves a restart cut off, then runs the loop if CFO_AUTO=1. */
+let passRunning = false;
+
+const warnTick = (who: string) => (err: any) => log("warn", "cfo: tick failed", { firm: who, error: String(err?.message ?? err).slice(0, 200) });
+
+/** Ticks every firm whose CFO is on auto, one after another and at most MAX_FIRMS_PER_PASS, so many users cannot pile up. */
+const MAX_FIRMS_PER_PASS = 25;
+export async function tickUserFirms() {
+  if (passRunning) return;
+  passRunning = true;
+  try {
+    for (const user of autoFirms().slice(0, MAX_FIRMS_PER_PASS)) {
+      try {
+        await withCtx(userCtx(user), () => tick("auto"));
+      } catch (err) {
+        warnTick(user)(err);
+      }
+    }
+  } finally {
+    passRunning = false;
+  }
+}
+
+/** Called once by the server at start: clears moves a restart cut off, then runs the loop. Autark's own only if CFO_AUTO=1. */
 export function startCfoLoop() {
   const cut = failInterrupted();
   if (cut.length) log("warn", "cfo: moves interrupted by a restart marked failed", { ids: cut });
-  if (!config.cfo.auto || !cfoConfigured() || timer) return;
-  log("info", "cfo: decision loop on", { everyMin: config.cfo.intervalMs / 60_000, agent: CFO_AGENT });
+  if (timer) return;
+  const own = config.cfo.auto && cfoConfigured();
+  log("info", "cfo: decision loop on", { everyMin: config.cfo.intervalMs / 60_000, autark: own, agent: CFO_AGENT });
   timer = setInterval(() => {
-    tick("auto").catch((err) => log("warn", "cfo: tick failed", { error: String(err?.message ?? err).slice(0, 200) }));
+    if (own) tick("auto").catch(warnTick("autark"));
+    void tickUserFirms();
   }, config.cfo.intervalMs);
   timer.unref();
 }

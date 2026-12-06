@@ -4,6 +4,7 @@ import { log } from "../log.js";
 import { publishStatus } from "../desk/hcs.js";
 import { workerTick } from "../workers.js";
 import { firmFor } from "./firm.js";
+import { refreshProposals } from "./proposals.js";
 
 /**
  * A firm's solvency status, from its own books like the Export Desk's: no money left after spending is "insolvent", under an
@@ -62,8 +63,15 @@ export function startFirmStatusLoop(intervalMs = 10 * 60_000) {
     let ok = true;
     for (const r of rows) {
       try {
+        // The firm's own fleet rules: file what needs the owner's decision (pause a failing agent, fix a chain's price).
+        refreshProposals(r.user_address);
         const s = await publishFirmStatus(r.user_address, r.name);
-        if (s) log("info", "firm: status published", { name: r.name, status: s.status });
+        if (s) {
+          log("info", "firm: status published", { name: r.name, status: s.status });
+          // The agents' records on the firm's own name carry that status; bring them up to date (own cooldown applies).
+          const { refreshRecords } = await import("./ensName.js");
+          await refreshRecords(r.user_address).catch((err) => log("info", "firm: records not refreshed", { name: r.name, why: String(err?.message ?? err).slice(0, 120) }));
+        }
       } catch (err: any) {
         ok = false;
         log("warn", "firm: status failed", { name: r.name, error: String(err?.message ?? err).slice(0, 160) });

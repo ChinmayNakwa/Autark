@@ -91,7 +91,7 @@ export function listingsOf(services: Service[], own: string[], hosted: Record<st
     .safeIntegers();
   const chainCost = db.prepare("SELECT COALESCE(SUM(CAST(cost_units AS INTEGER)), 0) AS total FROM chain_runs WHERE service_id = ? AND ts >= ?").safeIntegers();
   return services.map((s) => {
-    const kind = isChainService(s.id) ? "chain" : isMcpService(s.id) ? "mcp" : hosted[s.id] ? "agent" : "external";
+    const kind = isChainService(s.id) ? "chain" : isMcpService(s.id) ? "mcp" : hosted[s.id] || s.id.startsWith("udesk-") ? "agent" : "external";
     const here = kind !== "external";
     const got = (here ? sold : bought).get(s.id, sinceIso, ...own) as Total;
     return {

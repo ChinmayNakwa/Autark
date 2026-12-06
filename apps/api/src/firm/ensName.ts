@@ -6,6 +6,7 @@ import type { Hex } from "viem";
 import { firmChain } from "./ensChain.js";
 import { getProfile, publicFirm } from "./profile.js";
 import { firmStatus, publishFirmStatus } from "./status.js";
+import { agentTexts } from "./fleet.js";
 
 /**
  * A firm's own ENS name, `<handle>.<ENS_PARENT_NAME>`. With ENS_SUBREGISTRY set it is a label in the sub-registry with a
@@ -51,6 +52,7 @@ export function firmTexts(slug: string, status = "active"): Record<string, strin
     [TEXT.endpointWeb]: `${base}/registry/firms/${slug}`,
     [TEXT.status]: status,
     "agent-listings": JSON.stringify(f.agents.map((a) => ({ id: a.id, name: a.name, kind: a.kind, price: a.price }))),
+    ...agentTexts(f.agents, status),
   };
 }
 

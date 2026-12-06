@@ -49,14 +49,15 @@ export interface DeskBooks {
 }
 
 /** Firm books for the Export Desk: P&L from sales + solvency state + HCS/SQLite event feed. */
-export async function deskBooks(): Promise<DeskBooks> {
-  const accountId = DESK_ACCOUNT();
-  const state = getDeskState();
-  const price = deskPrice();
+export async function deskBooks(of?: { agent: string; serviceId: string; accountId: string }): Promise<DeskBooks> {
+  const accountId = of?.accountId ?? DESK_ACCOUNT();
+  const serviceId = of?.serviceId ?? BRIEF_ID;
+  const state = getDeskState(of?.agent);
+  const price = deskPrice(of?.agent);
   const sales = listSales();
-  const revenueRows = sales.filter((s) => s.seller === BRIEF_ID && (s.status === "paid" || s.status === "paid_output_rejected"));
+  const revenueRows = sales.filter((s) => s.seller === serviceId && (s.status === "paid" || s.status === "paid_output_rejected"));
   const cogsRows = sales.filter(
-    (s) => s.payer === accountId && s.seller !== BRIEF_ID && (s.status === "paid" || s.status === "paid_output_rejected"),
+    (s) => s.payer === accountId && s.seller !== serviceId && (s.status === "paid" || s.status === "paid_output_rejected"),
   );
 
   const revenue = revenueRows.reduce((a: bigint, s) => a + BigInt(s.amount || "0"), 0n);
@@ -77,11 +78,11 @@ export async function deskBooks(): Promise<DeskBooks> {
   const typical = expectedCogs(services, false) ?? DESK_TYPICAL_COGS;
   const runway = runwayHours(balance, typical);
   // The topic also carries the other fleet agents' statuses; the desk's books show only its own.
-  const events = listDeskEvents(200).filter((e) => isDeskName(e.agent)).slice(0, 50);
+  const events = listDeskEvents(200).filter((e) => (of ? e.agent === of.agent : isDeskName(e.agent))).slice(0, 50);
 
   return {
-    agent: DESK_AGENT,
-    serviceId: BRIEF_ID,
+    agent: of?.agent ?? DESK_AGENT,
+    serviceId,
     accountId,
     asset: ASSET,
     assetSymbol: ASSET_SYMBOL,

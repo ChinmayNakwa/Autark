@@ -20,6 +20,9 @@ export const childName = (label: string) => `${label}.${config.ens.parent}`;
 export const childPath = (serviceId: string) => `/sellers/d/${serviceId}/brief`;
 
 const isChild = (a: FleetAccount | null): a is FleetAccount => a?.kind === "child";
+const isUserDesk = (a: FleetAccount | null): a is FleetAccount => a?.kind === "user";
+/** The agent name a desk publishes under: a child's label under the fleet, a user's `desk.<handle>` under the fleet's parent. */
+export const deskNameOf = (a: FleetAccount) => (a.kind === "user" ? `${a.label}.${config.ens.parent || "autark.eth"}` : childName(a.label));
 
 /** The child's marketplace listing: the desk's schemas and price rules, paid into the child's account. */
 export async function registerChildListing(account: FleetAccount): Promise<Service> {
@@ -57,7 +60,7 @@ function childDeps(account: FleetAccount): BriefDeps {
     address: account.accountId,
     balance: () => usdcBalance(account.accountId),
     services: () => searchServices(),
-    agent: childName(account.label),
+    agent: deskNameOf(account),
   };
 }
 
@@ -66,8 +69,9 @@ export async function childDeskRoute(c: Context) {
   const id = c.req.param("id") ?? "";
   const account = getFleetAccount(id);
   const service = getService(id);
-  if (!isChild(account) || !service || service.owner !== CHILD_OWNER) return c.json({ error: "no such desk" }, 404);
-  const name = childName(account.label);
+  const ok = service && ((isChild(account) && service.owner === CHILD_OWNER) || (isUserDesk(account) && service.owner === account.owner));
+  if (!account || !service || !ok) return c.json({ error: "no such desk" }, 404);
+  const name = deskNameOf(account);
   const route = paidRoute({
     seller: id,
     description: service.description,
