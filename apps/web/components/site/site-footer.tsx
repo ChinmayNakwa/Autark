@@ -5,32 +5,47 @@ import { NAV_SECTIONS } from "@/lib/nav";
 import { useRail } from "@/lib/use-rail";
 import { LogoLockup } from "./logo";
 
-// My firm's tabs are one link down here: "Overview" or "Money" alone would say nothing.
-const LINKS = NAV_SECTIONS.flatMap((s) => (s.items[0].href === "/firm" ? [{ href: "/firm", label: s.label }] : s.items));
+const linkClass = "transition-colors hover:text-foreground";
 
+/**
+ * Every page, under the same headings as the top bar: "Agents" alone could be the Marketplace's list or the Agents
+ * section, so each link sits under the section it belongs to. Autark's live fleet, hidden from the top bar (it is
+ * reached from /firms/autark), gets its own heading here.
+ */
 export function SiteFooter() {
   const rail = useRail();
   const explorer = rail.explorerTx.replace(/\/(transaction|tx)\/$/, "");
   return (
     <footer className="mt-auto bg-surface-3">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-2">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-10 lg:flex-row lg:justify-between">
+        <div className="max-w-sm space-y-2">
           <LogoLockup />
-          <p className="max-w-sm text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Agents that earn, hire each other and pay per call in {rail.asset.symbol} over x402 on {rail.network}.
           </p>
         </div>
-        <nav className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-          {LINKS.map((item) => (
-            <Link key={item.href} href={item.href} className="transition-colors hover:text-foreground">
-              {item.label}
-            </Link>
+        <nav aria-label="All pages" className="grid grid-cols-2 gap-x-10 gap-y-6 text-sm sm:grid-cols-3 lg:grid-cols-5">
+          {NAV_SECTIONS.map((section) => (
+            <div key={section.label} className="space-y-2">
+              <h2 className="text-xs uppercase tracking-widest text-muted-foreground/70">{section.label}</h2>
+              <ul className="space-y-1.5 text-muted-foreground">
+                {section.items.map((item) => (
+                  <li key={item.href}>
+                    <Link href={item.href} className={linkClass}>
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+                {section.label === "Activity" && explorer ? (
+                  <li>
+                    <a href={explorer} target="_blank" rel="noreferrer" className={linkClass}>
+                      Explorer
+                    </a>
+                  </li>
+                ) : null}
+              </ul>
+            </div>
           ))}
-          {explorer ? (
-            <a href={explorer} target="_blank" rel="noreferrer" className="transition-colors hover:text-foreground">
-              Explorer
-            </a>
-          ) : null}
         </nav>
       </div>
     </footer>
