@@ -98,6 +98,16 @@ function openTunnel(kind: "cloudflared" | "ngrok"): Promise<string | null> {
   });
 }
 
+// Hosted (Render sets RENDER) or API_ONLY=1: serve just the API. The web app lives on Vercel, and building it here would
+// run a small instance out of memory.
+if (process.env.RENDER || process.env.API_ONLY === "1") {
+  console.log("API only: the web app is served elsewhere.");
+  register(spawn(process.execPath, ["--import", "tsx", "src/server.ts"], { stdio: "inherit", env: process.env }));
+} else {
+  await main();
+}
+
+async function main() {
 const mode = (process.env.TUNNEL || "auto").toLowerCase();
 const preset = process.env.PUBLIC_BASE_URL?.trim();
 
@@ -126,3 +136,4 @@ else {
 
 startApi(publicUrl);
 startWeb(publicUrl);
+}
