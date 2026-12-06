@@ -7,8 +7,9 @@ services:
     runtime: node
     plan: starter
     region: singapore
-    buildCommand: npm ci
-    startCommand: npm run serve -w @autark/api
+    buildCommand: npm ci && sh ops/install-litestream.sh
+    # Restores the database from Backblaze B2 when the disk is empty, then runs the API under Litestream (ops/render-start.sh).
+    startCommand: sh ops/render-start.sh
     healthCheckPath: /healthz
     disk:
       name: autark-data
@@ -45,6 +46,21 @@ services:
       - key: ADMIN_TOKEN
         sync: false
       - key: BUYER_TOKEN
+        sync: false
+      # Backups: Litestream replicates the database to a Backblaze B2 bucket. Without these the API runs with no backups.
+      # B2_ENDPOINT looks like https://s3.us-west-004.backblazeb2.com (shown on the bucket page); B2_REGION is its middle part.
+      - key: B2_BUCKET
+        sync: false
+      - key: B2_ENDPOINT
+        sync: false
+      - key: B2_REGION
+        sync: false
+      - key: B2_KEY_ID
+        sync: false
+      - key: B2_APP_KEY
+        sync: false
+      # Optional: sha256 of the Litestream tarball, to verify the download at build time.
+      - key: LITESTREAM_SHA256
         sync: false
       # Hedera (testnet, ECDSA keys)
       - key: HEDERA_OPERATOR_ID

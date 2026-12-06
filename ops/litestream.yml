@@ -1,0 +1,16 @@
+# Litestream replicates the SQLite database to a Backblaze B2 bucket (B2's S3-compatible API) a moment after every write.
+# Values come from the environment; Litestream expands ${VAR}. See docs/BACKUP_RESTORE.md.
+dbs:
+  - path: ${DB_PATH}
+    replicas:
+      - type: s3
+        bucket: ${B2_BUCKET}
+        path: autark
+        endpoint: ${B2_ENDPOINT}
+        region: ${B2_REGION}
+        access-key-id: ${B2_KEY_ID}
+        secret-access-key: ${B2_APP_KEY}
+        force-path-style: true
+        sync-interval: 5s
+        snapshot-interval: 6h
+        retention: 72h

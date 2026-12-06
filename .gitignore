@@ -25,3 +25,6 @@ coverage/
 *.mp4
 .turbo/
 
+
+# Litestream binary installed at build time (ops/install-litestream.sh)
+/bin/
