@@ -5,6 +5,7 @@ import { db } from "../db.js";
 import { listingsOf, firmListings } from "./firm.js";
 import { listBuiltIn } from "../registry/store.js";
 import { DAY_MS } from "../x402/userCap.js";
+import { claimName, ensState, EnsNameError, refreshRecords } from "./ensName.js";
 
 /**
  * A firm's public page. It is off until its owner turns it on, and shows only what a buyer needs to decide whom to
@@ -23,7 +24,9 @@ CREATE TABLE IF NOT EXISTS firm_profiles (
 `);
 
 export const AUTARK_SLUG = "autark";
-const RESERVED = new Set([AUTARK_SLUG, "admin", "api", "autark-team", "support", "official"]);
+// Fleet labels are Autark's own ENS names (desk.autark.eth, ...): a firm handle becomes <handle>.autark.eth, so they stay out.
+const RESERVED = new Set([AUTARK_SLUG, "admin", "api", "autark-team", "support", "official", "desk", "cfo", "fx", "city", "hindi", "brief", "sentiment", "scraper"]);
+const isReserved = (slug: string) => RESERVED.has(slug) || /^desk-\d+$/.test(slug);
 export const SLUG = /^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$/;
 export const WINDOW_DAYS = 30;
 
@@ -57,7 +60,7 @@ export function saveProfile(user: string, raw: unknown): Profile {
   if (!p.success) throw new ProfileError("give a name (up to 40 characters), a handle and whether the page is public");
   const { slug, name, isPublic } = p.data;
   if (!SLUG.test(slug)) throw new ProfileError("the handle is 3 to 24 letters, numbers or dashes, and cannot start or end with a dash");
-  if (RESERVED.has(slug)) throw new ProfileError("that handle is reserved", 409);
+  if (isReserved(slug)) throw new ProfileError("that handle is reserved", 409);
   const taken = db.prepare("SELECT user_address FROM firm_profiles WHERE slug = ?").get(slug) as { user_address: string } | undefined;
   if (taken && taken.user_address !== user.toLowerCase()) throw new ProfileError("that handle is taken", 409);
   db.prepare(
@@ -122,3 +125,20 @@ firmsRoutes.get("/:slug", (c) => {
   const f = publicFirm(c.req.param("slug").toLowerCase());
   return f ? c.json(f) : c.json({ error: "no such firm, or it is not public" }, 404);
 });
+
+/** The firm's ENS name (phase 1 of per-user fleets), mounted at /registry/mine/ens. */
+export const ensNameRoutes = new Hono();
+const ensHandle = async (c: Context, run: (me: string) => unknown) => {
+  const me = currentUser(c);
+  if (!me) return c.json({ error: "sign in with your wallet first" }, 401);
+  try {
+    return c.json((await run(me)) as object);
+  } catch (err) {
+    if (err instanceof EnsNameError) return c.json({ error: err.message }, err.status);
+    if (err instanceof Error && "hash" in err) return c.json({ error: `the platform's ENS write failed: ${err.message}` }, 502);
+    throw err;
+  }
+};
+ensNameRoutes.get("/", (c) => ensHandle(c, (me) => ensState(me)));
+ensNameRoutes.post("/claim", (c) => ensHandle(c, (me) => claimName(me)));
+ensNameRoutes.post("/refresh", (c) => ensHandle(c, (me) => refreshRecords(me)));

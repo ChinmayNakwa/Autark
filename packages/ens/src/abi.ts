@@ -14,6 +14,9 @@ export const ethRegistrarAbi = parseAbi([
 export const registryAbi = parseAbi([
   "function getResolver(string label) view returns (address)",
   "function getSubregistry(string label) view returns (address)",
+  "function ownerOf(uint256 id) view returns (address)",
+  "function getTokenId(uint256 anyId) view returns (uint256)",
+  "function getExpiry(uint256 anyId) view returns (uint64)",
 ]);
 
 export const permissionedResolverAbi = parseAbi([

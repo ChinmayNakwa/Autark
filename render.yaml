@@ -42,8 +42,6 @@ services:
       # 64 hex chars. Encrypts stored keys. Never change it once data exists.
       - key: SECRETS_KEY
         sync: false
-      - key: OWNER_WALLETS
-        sync: false
       - key: ADMIN_TOKEN
         sync: false
       - key: BUYER_TOKEN

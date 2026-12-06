@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { SignInButtons } from "@/components/auth/sign-in-buttons";
 import { ActivityLog } from "@/components/firm/activity-log";
 import { DcaCard } from "@/components/firm/dca-card";
+import { EnsCard } from "@/components/firm/ens-card";
 import { ProfileCard } from "@/components/firm/profile-card";
 import { LimitsCard } from "@/components/firm/limits-card";
 import { PauseButton } from "@/components/firm/pause-button";
@@ -94,6 +95,7 @@ function Tab({ tab, data, address, refresh }: { tab: FirmTab; data: Firm; addres
             </p>
           ) : null}
           <ProfileCard address={address} />
+          <EnsCard address={address} />
           {data.advice.length ? (
             <section className="mt-8">
               <h2 className="mb-3 text-xs uppercase tracking-widest text-muted-foreground">Needs your attention</h2>

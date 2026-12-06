@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ensOwner, setEnsOwnerForTest } from "../src/auth/ensOwner.js";
 import { requireOperator, decidedBy } from "../src/auth/operator.js";
 import { auth } from "../src/auth/routes.js";
 import { createSession } from "../src/auth/session.js";
@@ -45,5 +46,36 @@ describe("who may act as the operator", () => {
     expect(await me(as(OWNER))).toEqual({ address: OWNER, operator: true });
     expect(await me(as(STRANGER))).toEqual({ address: STRANGER, operator: false });
     expect(await me({})).toEqual({ address: null, operator: false });
+  });
+});
+
+describe("the owner of the fleet's ENS name", () => {
+  const ENS_OWNER = "0x4F3de482EB1d10ee083fa9319be8567bB5Bfb7Ce";
+  beforeAll(() => {
+    delete process.env.OWNER_WALLETS;
+    setEnsOwnerForTest(ENS_OWNER);
+  });
+  afterAll(() => setEnsOwnerForTest(null));
+
+  it("acts as the operator with no wallet listed in the env, whatever the case, and a stranger cannot", async () => {
+    expect((await act(as(ENS_OWNER))).status).toBe(200);
+    expect((await act(as(ENS_OWNER.toLowerCase()))).status).toBe(200);
+    expect((await act(as(STRANGER))).status).toBe(403);
+  });
+
+  it("is reported to the web app as an operator", async () => {
+    const me = await (await auth.request("/me", { headers: as(ENS_OWNER) })).json();
+    expect(me).toEqual({ address: ENS_OWNER.toLowerCase(), operator: true });
+  });
+
+  it("stops being an owner when the chain no longer names it", async () => {
+    setEnsOwnerForTest("0x3333333333333333333333333333333333333333");
+    expect((await act(as(ENS_OWNER))).status).toBe(403);
+    setEnsOwnerForTest(ENS_OWNER);
+  });
+
+  it("forgets an owner that has not been confirmed for 30 minutes", () => {
+    expect(ensOwner(Date.now() + 29 * 60_000)).toBe(ENS_OWNER.toLowerCase());
+    expect(ensOwner(Date.now() + 31 * 60_000)).toBeNull();
   });
 });

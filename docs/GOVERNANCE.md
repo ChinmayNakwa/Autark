@@ -63,7 +63,7 @@ Every allowed write, rejection, cancel and failure lands in the log with its Eth
 | `PROPOSAL_TTL_HOURS` | `24` | a pending proposal expires after this |
 | `GOVERNANCE_INTERVAL_SEC` | `60` | loop period |
 | `GOVERNANCE_LOOP` | on | `0` turns the loop off |
-| `OWNER_WALLETS` | — | wallets that may approve, cancel or run a pass from the page |
+| `OWNER_WALLETS` | — | extra wallets that may approve, cancel or run a pass from the page, besides the wallet that owns the fleet's ENS name, which is read from the chain |
 | `ADMIN_TOKEN` | — | the same for scripts (`x-admin-token`); empty = off |
 
 ## A replacement to prune to: the fx-backup standby

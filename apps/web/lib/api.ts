@@ -191,3 +191,14 @@ export const setListingPaused = (id: string, paused: boolean) => send<{ ok: true
 
 export const saveFirmProfile = (body: { slug: string; name: string; isPublic: boolean }) =>
   send<{ profile: import("./types").FirmProfile }>("PUT", "/registry/mine/profile", body);
+
+export interface FirmEns {
+  enabled: boolean;
+  name: string | null;
+  claimed: boolean;
+  claimTx: string | null;
+  canClaim: boolean;
+  resolver: string | null;
+}
+export const claimFirmEns = () => send<FirmEns>("POST", "/registry/mine/ens/claim", {});
+export const refreshFirmEns = () => send<{ name: string; tx: string }>("POST", "/registry/mine/ens/refresh", {});

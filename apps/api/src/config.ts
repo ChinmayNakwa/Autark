@@ -88,6 +88,8 @@ export const config = {
     rpc: env("SEPOLIA_RPC"),
     /** The fleet's resolver (written by scripts/ens-register.ts); shown on the fleet page, not needed to read. */
     resolver: env("ENS_RESOLVER"),
+    /** The sub-registry attached to the parent name (scripts/ens-subregistry.ts): each firm's name is a label in it with a resolver of its own. */
+    subregistry: env("ENS_SUBREGISTRY"),
     /** Owns the fleet's resolver; the status watcher signs its `agent-status` writes with it (Sepolia gas). */
     adminKey: env("ENS_ADMIN_KEY") as `0x${string}` | "",
     /**

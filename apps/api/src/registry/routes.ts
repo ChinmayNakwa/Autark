@@ -17,7 +17,7 @@ import { firmFor } from "../firm/firm.js";
 import { listActivity, logActivity, pendingProposals, refreshProposals } from "../firm/proposals.js";
 import { dcaRoutes } from "../dca/routes.js";
 import { firmRoutes } from "../firm/routes.js";
-import { firmsRoutes, profileRoutes } from "../firm/profile.js";
+import { ensNameRoutes, firmsRoutes, profileRoutes } from "../firm/profile.js";
 import { setLimits } from "../x402/userCap.js";
 import { stakeRoutes } from "../stake/routes.js";
 import { summariseAttacks } from "./attacks.js";
@@ -215,6 +215,7 @@ registry.put("/mine/firm/limits", bodyLimit({ maxSize: 1024, onError: (c) => c.j
 registry.route("/mine/firm", firmRoutes);
 registry.route("/mine/dca", dcaRoutes);
 registry.route("/mine/profile", profileRoutes);
+registry.route("/mine/ens", ensNameRoutes);
 registry.route("/firms", firmsRoutes);
 registry.route("/mine/llm-agents", hostedRoutes);
 registry.route("/mine/mcp-servers", mcpSellerRoutes);

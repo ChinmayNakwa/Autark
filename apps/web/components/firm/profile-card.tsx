@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import useSWR from "swr";
+import useSWR, { mutate as globalMutate } from "swr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { fetcher, saveFirmProfile } from "@/lib/api";
@@ -32,6 +32,7 @@ export function ProfileCard({ address }: { address: string }) {
     try {
       await saveFirmProfile({ slug: shownSlug, name: shownName, isPublic });
       await mutate();
+      void globalMutate(["/registry/mine/ens", address]);
       setName(null);
       setSlug(null);
       toast.success(isPublic ? "Your firm's page is public" : "Your firm's page is private");

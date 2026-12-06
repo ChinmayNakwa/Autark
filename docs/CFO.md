@@ -94,7 +94,7 @@ npx tsx scripts/hcs-topic.ts cfo
 ```
 
 ```bash
-# one decision now, from a script (on the page, "Decide now" works for a signed-in owner wallet, OWNER_WALLETS)
+# one decision now, from a script (on the page, "Decide now" works for the signed-in wallet that owns the fleet's ENS name)
 curl -X POST localhost:4021/registry/cfo/tick -H "x-admin-token: $ADMIN_TOKEN" -H 'content-type: application/json' -d '{}'
 ```
 
